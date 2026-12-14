@@ -1,0 +1,99 @@
+name: Release GasoCuenca APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Versión de la release (ej. v1.0.0)'
+        required: true
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  release-apk:
+    name: Compilar y publicar APK en GitHub Releases
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout del repositorio
+        uses: actions/checkout@v4
+
+      - name: Resolver versión / tag
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Configurar JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Configurar Gradle con caché
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Dar permisos de ejecución al Gradle Wrapper
+        run: chmod +x ./gradlew
+
+      - name: Ejecutar tests unitarios
+        run: ./gradlew testDebugUnitTest --stacktrace
+
+      - name: Compilar APK (Release firmado si hay secretos, Debug en caso contrario)
+        id: build
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          mkdir -p release-assets
+
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > "${RUNNER_TEMP}/release.keystore"
+            export RELEASE_KEYSTORE_PATH="${RUNNER_TEMP}/release.keystore"
+            ./gradlew assembleRelease --stacktrace
+            APK_SRC="app/build/outputs/apk/release/app-release.apk"
+            APK_OUT="release-assets/GasoCuenca-${TAG}.apk"
+            echo "variant=release" >> "$GITHUB_OUTPUT"
+          else
+            ./gradlew assembleDebug --stacktrace
+            APK_SRC="app/build/outputs/apk/debug/app-debug.apk"
+            APK_OUT="release-assets/GasoCuenca-${TAG}.apk"
+            echo "variant=debug" >> "$GITHUB_OUTPUT"
+          fi
+
+          cp "$APK_SRC" "$APK_OUT"
+          (cd release-assets && sha256sum "GasoCuenca-${TAG}.apk" > SHA256SUMS.txt)
+          echo "apk_path=${APK_OUT}" >> "$GITHUB_OUTPUT"
+
+      - name: Publicar GitHub Release con APK descargable (compatible con Obtainium)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: GasoCuenca ${{ steps.meta.outputs.tag }}
+          generate_release_notes: true
+          body: |
+            ## GasoCuenca ${{ steps.meta.outputs.tag }}
+
+            APK nativo de Android (Kotlin + Jetpack Compose, sin Google Play Services, compatible con GrapheneOS y Obtainium).
+
+            - **Archivo instalable:** `GasoCuenca-${{ steps.meta.outputs.tag }}.apk`
+            - **Tipo de firma:** `${{ steps.build.outputs.variant }}`
+            - **Compatibilidad:** Android 8.0+ (`minSdk 26`, `targetSdk 35`)
+
+            ### Instalación con Obtainium
+            Añade la URL del repositorio `https://github.com/el-rocho/gas-elrocho` en Obtainium para descargar y gestionar versiones directamente desde GitHub Releases.
+          files: |
+            release-assets/*.apk
+            release-assets/SHA256SUMS.txt

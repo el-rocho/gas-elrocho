@@ -40,14 +40,22 @@ Aplicación nativa Android en **Kotlin + Jetpack Compose (Material 3)** para con
 
 ---
 
-## Cómo compilar el APK
+## Cómo descargar o compilar el APK
 
-### Opción 1: Compilación automática en la nube con GitHub Actions (recomendada si no tienes Android SDK local)
+### Opción 1: Descarga directa con Obtainium / GitHub Releases (recomendada)
+
+1. Abre **Obtainium** en Android / GrapheneOS y añade la URL:
+   `https://github.com/el-rocho/gas-elrocho`
+2. O descarga directamente `GasoCuenca-v*.apk` desde la sección **Releases** del repositorio.
+3. Para publicar una nueva versión automáticamente desde GitHub Actions, crea y sube un tag con prefijo `v` (por ejemplo `git tag v1.0.1 && git push origin v1.0.1`).
+
+> **Nota sobre actualizaciones in-place en Obtainium:** si configuras en **Settings → Secrets and variables → Actions** los secretos `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` y `KEY_PASSWORD`, el workflow `.github/workflows/release-apk.yml` firmará automáticamente todas las releases con la misma clave para que Obtainium actualice encima sin desinstalar. Sin esos secretos, firma con el keystore debug temporal de GitHub Actions.
+
+### Opción 2: Compilación automática en cada commit (GitHub Actions)
 
 1. Abre el repositorio en GitHub: https://github.com/el-rocho/gas-elrocho
-2. Ve a la pestaña **Actions** en tu repositorio.
-3. El workflow **Build GasoCuenca APK** (`.github/workflows/build-apk.yml`) se ejecutará automáticamente al hacer `push` (o manualmente pulsando **Run workflow**).
-4. Al finalizar, descarga el artefacto **`GasoCuenca-debug-apk`** y extrae `app-debug.apk` para instalarlo en tu teléfono Android.
+2. Ve a la pestaña **Actions** → **Build GasoCuenca APK** (`.github/workflows/build-apk.yml`).
+3. Descarga el artefacto **`GasoCuenca-debug-apk`** y extrae `app-debug.apk`.
 
 ### Opción 2: Compilación local desde terminal
 
