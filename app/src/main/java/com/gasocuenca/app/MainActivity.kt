@@ -1,0 +1,357 @@
+package com.gasocuenca.app
+
+import android.Manifest
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Calculate
+import androidx.compose.material.icons.rounded.FormatListNumbered
+import androidx.compose.material.icons.rounded.LocalGasStation
+import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.gasocuenca.app.ui.components.FilterControlsSheet
+import com.gasocuenca.app.ui.components.FuelSelectorBar
+import com.gasocuenca.app.ui.components.PriceSummaryBar
+import com.gasocuenca.app.ui.components.StationDetailSheet
+import com.gasocuenca.app.ui.screens.CalculatorScreen
+import com.gasocuenca.app.ui.screens.MapScreen
+import com.gasocuenca.app.ui.screens.TopRankingScreen
+import com.gasocuenca.app.ui.state.GasoCuencaViewModel
+import com.gasocuenca.app.ui.state.MainTab
+import com.gasocuenca.app.ui.theme.GasoCuencaTheme
+
+class MainActivity : ComponentActivity() {
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+
+        setContent {
+            GasoCuencaTheme {
+                val viewModel: GasoCuencaViewModel = viewModel(
+                    factory = GasoCuencaViewModel.factory(application)
+                )
+                GasoCuencaRoot(viewModel = viewModel)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun GasoCuencaRoot(viewModel: GasoCuencaViewModel) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    var askedLocationOnce by rememberSaveable { mutableStateOf(false) }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        viewModel.onLocationPermissionResult(granted)
+    }
+
+    // Solicitud opcional de ubicación al abrir la app por primera vez
+    LaunchedEffect(Unit) {
+        if (!askedLocationOnce && !uiState.hasLocationPermission) {
+            askedLocationOnce = true
+            locationPermissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                    Manifest.permission.ACCESS_FINE_LOCATION
+                )
+            )
+        }
+    }
+
+    LaunchedEffect(uiState.snackbarMessage) {
+        val message = uiState.snackbarMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(message)
+        viewModel.clearSnackbar()
+    }
+
+    val requestOrRefreshGps: () -> Unit = {
+        if (uiState.hasLocationPermission) {
+            viewModel.refreshGpsLocation(silent = false)
+        } else {
+            locationPermissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                    Manifest.permission.ACCESS_FINE_LOCATION
+                )
+            )
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.LocalGasStation,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
+                            Text(
+                                text = "GasoCuenca",
+                                style = MaterialTheme.typography.titleLarge
+                            )
+                            Text(
+                                text = "${uiState.referenceLocation.source.label} · ${uiState.selectedRadius.label}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { viewModel.setFiltersSheetVisible(true) }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = "Filtros"
+                        )
+                    }
+                }
+            )
+        },
+        bottomBar = {
+            NavigationBar {
+                MainTab.entries.forEach { tab ->
+                    NavigationBarItem(
+                        selected = uiState.activeTab == tab,
+                        onClick = { viewModel.selectTab(tab) },
+                        icon = {
+                            Icon(
+                                imageVector = when (tab) {
+                                    MainTab.MAP -> Icons.Rounded.Map
+                                    MainTab.TOP_10 -> Icons.Rounded.FormatListNumbered
+                                    MainTab.CALCULATOR -> Icons.Rounded.Calculate
+                                },
+                                contentDescription = tab.label
+                            )
+                        },
+                        label = { Text(tab.label) }
+                    )
+                }
+            }
+        },
+        snackbarHost = { SnackbarHost(snackbarHostState) }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            // Selector rápido de combustible siempre accesible
+            FuelSelectorBar(
+                selectedFuel = uiState.selectedFuel,
+                onFuelSelected = viewModel::selectFuel
+            )
+
+            // Barra resumen de precios (mín, medio, máx) y fecha oficial + actualización
+            PriceSummaryBar(
+                summary = uiState.priceSummary,
+                apiDate = uiState.apiDate,
+                loadedFromCache = uiState.loadedFromCache,
+                isRefreshing = uiState.isRefreshing,
+                refreshCooldownSec = uiState.refreshCooldownSec,
+                onRefreshClick = viewModel::refreshNow
+            )
+
+            uiState.warningBanner?.let { warning ->
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Warning,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = warning,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
+                }
+            }
+
+            // Contenido principal según estado y pestaña
+            Box(modifier = Modifier.weight(1f)) {
+                when {
+                    uiState.isLoading -> {
+                        Column(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            CircularProgressIndicator()
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Text(
+                                text = "Cargando precios de Cuenca…",
+                                style = MaterialTheme.typography.bodyLarge
+                            )
+                        }
+                    }
+
+                    uiState.errorMessage != null && uiState.stationsInRadius.isEmpty() -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(24.dp),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = "No se pudieron cargar los datos",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = uiState.errorMessage ?: "",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(16.dp))
+                            Button(onClick = viewModel::retryLoad) {
+                                Text("Reintentar")
+                            }
+                        }
+                    }
+
+                    else -> {
+                        when (uiState.activeTab) {
+                            MainTab.MAP -> MapScreen(
+                                stations = uiState.stationsInRadius,
+                                referenceLocation = uiState.referenceLocation,
+                                selectedRadius = uiState.selectedRadius,
+                                includeRestricted = uiState.includeRestricted,
+                                isLocatingGps = uiState.isLocatingGps,
+                                mapCenterTrigger = uiState.mapCenterTrigger,
+                                onStationClick = viewModel::selectStation,
+                                onLongPressMap = viewModel::setCustomReferencePoint,
+                                onGpsButtonClick = requestOrRefreshGps,
+                                onOpenFiltersClick = { viewModel.setFiltersSheetVisible(true) }
+                            )
+
+                            MainTab.TOP_10 -> TopRankingScreen(
+                                displayedStations = uiState.displayedRankingStations,
+                                totalMatchingCount = uiState.filteredRankingStations.size,
+                                sortOrder = uiState.rankingSortOrder,
+                                searchQuery = uiState.searchQuery,
+                                onlyFavorites = uiState.onlyFavorites,
+                                showAll = uiState.showAllRanking,
+                                onSortOrderChange = viewModel::setRankingSortOrder,
+                                onSearchQueryChange = viewModel::setSearchQuery,
+                                onOnlyFavoritesChange = viewModel::setOnlyFavorites,
+                                onToggleShowAll = viewModel::setShowAllRanking,
+                                onStationClick = viewModel::selectStation,
+                                onToggleFavorite = viewModel::toggleFavorite
+                            )
+
+                            MainTab.CALCULATOR -> CalculatorScreen(
+                                stations = uiState.stationsInRadius,
+                                settings = uiState.calculatorSettings,
+                                baselineStationId = uiState.baselineStationId,
+                                targetStationId = uiState.targetStationId,
+                                result = uiState.comparisonResult,
+                                onSelectBaseline = viewModel::selectBaselineStation,
+                                onSelectTarget = viewModel::selectTargetStation,
+                                onConsumptionChange = viewModel::updateConsumption,
+                                onLitersChange = viewModel::updateLitersToRefuel,
+                                onTripModeChange = viewModel::updateTripMode
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Bottom Sheet de ficha de gasolinera
+    uiState.selectedStation?.let { selected ->
+        StationDetailSheet(
+            item = selected,
+            selectedFuel = uiState.selectedFuel,
+            onToggleFavorite = viewModel::toggleFavorite,
+            onCompareInCalculator = viewModel::compareStationInCalculator,
+            onNavigationError = viewModel::showSnackbar,
+            onDismiss = { viewModel.selectStation(null) }
+        )
+    }
+
+    // Bottom Sheet de filtros (radio, restringidas R, punto de referencia)
+    if (uiState.showFiltersSheet) {
+        FilterControlsSheet(
+            selectedRadius = uiState.selectedRadius,
+            includeRestricted = uiState.includeRestricted,
+            referenceLocation = uiState.referenceLocation,
+            onRadiusSelected = viewModel::selectRadius,
+            onIncludeRestrictedChanged = viewModel::setIncludeRestricted,
+            onUseGpsClick = requestOrRefreshGps,
+            onResetCuencaClick = viewModel::resetToCuencaCapital,
+            onDismiss = { viewModel.setFiltersSheetVisible(false) }
+        )
+    }
+}

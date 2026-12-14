@@ -1,0 +1,43 @@
+name: Build GasoCuenca APK
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    name: Compilar APK Debug y ejecutar tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout del repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Configurar Gradle con caché
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Dar permisos de ejecución al Gradle Wrapper
+        run: chmod +x ./gradlew
+
+      - name: Ejecutar tests unitarios
+        run: ./gradlew testDebugUnitTest --stacktrace
+
+      - name: Compilar APK Debug
+        run: ./gradlew assembleDebug --stacktrace
+
+      - name: Subir APK instalable como artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: GasoCuenca-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
+          if-no-files-found: error

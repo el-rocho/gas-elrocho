@@ -1,0 +1,532 @@
+package com.gasocuenca.app.ui.state
+
+import android.app.Application
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.gasocuenca.app.data.local.StationCacheManager
+import com.gasocuenca.app.data.local.UserPreferences
+import com.gasocuenca.app.data.local.UserPreferencesStore
+import com.gasocuenca.app.data.remote.MitecoApiClient
+import com.gasocuenca.app.data.repository.FuelStationRepository
+import com.gasocuenca.app.domain.model.CalculatorSettings
+import com.gasocuenca.app.domain.model.FuelType
+import com.gasocuenca.app.domain.model.GasStation
+import com.gasocuenca.app.domain.model.LocationSource
+import com.gasocuenca.app.domain.model.RadiusFilter
+import com.gasocuenca.app.domain.model.ReferenceLocation
+import com.gasocuenca.app.domain.model.SavingsComparisonResult
+import com.gasocuenca.app.domain.model.StationWithMetrics
+import com.gasocuenca.app.domain.model.TripMode
+import com.gasocuenca.app.domain.util.GeoUtils
+import com.gasocuenca.app.domain.util.PricePercentileUtils
+import com.gasocuenca.app.domain.util.PriceSummary
+import com.gasocuenca.app.domain.util.SavingsCalculator
+import com.gasocuenca.app.location.DeviceLocationProvider
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+enum class RankingSortOrder(val label: String) {
+    PRICE("Más baratas"),
+    DISTANCE("Más cercanas")
+}
+
+enum class MainTab(val label: String) {
+    MAP("Mapa"),
+    TOP_10("Top 10"),
+    CALCULATOR("Calculadora")
+}
+
+data class GasoCuencaUiState(
+    val activeTab: MainTab = MainTab.MAP,
+    val isLoading: Boolean = true,
+    val isRefreshing: Boolean = false,
+    val errorMessage: String? = null,
+    val warningBanner: String? = null,
+    val apiDate: String = "",
+    val loadedFromCache: Boolean = false,
+    val selectedFuel: FuelType = FuelType.GASOLINA_95_E5,
+    val selectedRadius: RadiusFilter = RadiusFilter.KM_25,
+    val includeRestricted: Boolean = false,
+    val referenceLocation: ReferenceLocation = ReferenceLocation.CuencaCapital,
+    val hasLocationPermission: Boolean = false,
+    val isLocatingGps: Boolean = false,
+    val mapCenterTrigger: Long = 0L,
+    val stationsInRadius: List<StationWithMetrics> = emptyList(),
+    val priceSummary: PriceSummary? = null,
+    val selectedStationId: String? = null,
+    val showFiltersSheet: Boolean = false,
+    val refreshCooldownSec: Int = 0,
+    // Top 10
+    val rankingSortOrder: RankingSortOrder = RankingSortOrder.PRICE,
+    val searchQuery: String = "",
+    val onlyFavorites: Boolean = false,
+    val showAllRanking: Boolean = false,
+    val filteredRankingStations: List<StationWithMetrics> = emptyList(),
+    // Calculadora
+    val calculatorSettings: CalculatorSettings = CalculatorSettings(),
+    val baselineStationId: String? = null,
+    val targetStationId: String? = null,
+    val comparisonResult: SavingsComparisonResult? = null,
+    val snackbarMessage: String? = null
+) {
+    val selectedStation: StationWithMetrics?
+        get() = selectedStationId?.let { id ->
+            stationsInRadius.firstOrNull { it.station.id == id }
+        }
+
+    val displayedRankingStations: List<StationWithMetrics>
+        get() = if (showAllRanking) filteredRankingStations else filteredRankingStations.take(10)
+}
+
+class GasoCuencaViewModel(
+    private val repository: FuelStationRepository,
+    private val preferencesStore: UserPreferencesStore,
+    private val locationProvider: DeviceLocationProvider
+) : ViewModel() {
+
+    private var allRawStations: List<GasStation> = emptyList()
+    private var latestPrefs: UserPreferences = UserPreferences()
+    private var cooldownJob: Job? = null
+
+    private val _uiState = MutableStateFlow(
+        GasoCuencaUiState(hasLocationPermission = locationProvider.hasLocationPermission())
+    )
+    val uiState: StateFlow<GasoCuencaUiState> = _uiState.asStateFlow()
+
+    init {
+        observePreferences()
+        loadInitialData()
+    }
+
+    private fun observePreferences() {
+        viewModelScope.launch {
+            preferencesStore.preferencesFlow.collectLatest { prefs ->
+                latestPrefs = prefs
+                updateCooldownTimer(prefs.lastManualRefreshEpochMs)
+                _uiState.update { state ->
+                    recomputeDerivedState(
+                        state.copy(
+                            selectedFuel = prefs.selectedFuel,
+                            selectedRadius = prefs.selectedRadius,
+                            includeRestricted = prefs.includeRestricted,
+                            calculatorSettings = prefs.calculatorSettings
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    private fun loadInitialData() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            runCatching {
+                repository.loadStations(forceRefresh = false)
+            }.onSuccess { result ->
+                allRawStations = result.stations
+                _uiState.update { state ->
+                    recomputeDerivedState(
+                        state.copy(
+                            isLoading = false,
+                            errorMessage = null,
+                            apiDate = result.apiDate,
+                            loadedFromCache = result.loadedFromCache,
+                            warningBanner = if (result.isStaleFallback) {
+                                "Sin conexión a la API. Mostrando última caché guardada."
+                            } else {
+                                null
+                            }
+                        )
+                    )
+                }
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = error.message
+                            ?: "No se pudieron descargar los precios de gasolineras."
+                    )
+                }
+            }
+
+            if (locationProvider.hasLocationPermission()) {
+                refreshGpsLocation(silent = true)
+            }
+        }
+    }
+
+    fun refreshNow() {
+        val remaining = calculateCooldownRemainingSec(latestPrefs.lastManualRefreshEpochMs)
+        if (remaining > 0) {
+            showSnackbar("Espera ${remaining} s antes de volver a actualizar.")
+            return
+        }
+        if (_uiState.value.isRefreshing) return
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isRefreshing = true, errorMessage = null) }
+            val now = System.currentTimeMillis()
+            runCatching {
+                repository.loadStations(forceRefresh = true, nowEpochMs = now)
+            }.onSuccess { result ->
+                allRawStations = result.stations
+                preferencesStore.updateLastManualRefresh(now)
+                _uiState.update { state ->
+                    recomputeDerivedState(
+                        state.copy(
+                            isLoading = false,
+                            isRefreshing = false,
+                            apiDate = result.apiDate,
+                            loadedFromCache = result.loadedFromCache,
+                            warningBanner = if (result.isStaleFallback) {
+                                "Sin conexión. Se muestran datos en caché."
+                            } else {
+                                null
+                            }
+                        )
+                    )
+                }
+                showSnackbar(
+                    if (result.isStaleFallback) {
+                        "No se pudo conectar. Se mantienen los datos guardados."
+                    } else {
+                        "Precios actualizados desde el Ministerio."
+                    }
+                )
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        isRefreshing = false,
+                        errorMessage = if (allRawStations.isEmpty()) {
+                            error.message ?: "Error al conectar con la API del Ministerio."
+                        } else {
+                            null
+                        }
+                    )
+                }
+                showSnackbar("Error al actualizar: ${error.message ?: "comprueba tu conexión"}")
+            }
+        }
+    }
+
+    fun retryLoad() {
+        loadInitialData()
+    }
+
+    fun selectTab(tab: MainTab) {
+        _uiState.update { it.copy(activeTab = tab) }
+    }
+
+    fun selectFuel(fuelType: FuelType) {
+        viewModelScope.launch {
+            preferencesStore.updateSelectedFuel(fuelType)
+        }
+    }
+
+    fun selectRadius(radiusFilter: RadiusFilter) {
+        viewModelScope.launch {
+            preferencesStore.updateSelectedRadius(radiusFilter)
+        }
+    }
+
+    fun setIncludeRestricted(include: Boolean) {
+        viewModelScope.launch {
+            preferencesStore.updateIncludeRestricted(include)
+        }
+    }
+
+    fun setFiltersSheetVisible(visible: Boolean) {
+        _uiState.update { it.copy(showFiltersSheet = visible) }
+    }
+
+    fun selectStation(stationId: String?) {
+        _uiState.update { it.copy(selectedStationId = stationId) }
+    }
+
+    fun toggleFavorite(stationId: String) {
+        viewModelScope.launch {
+            preferencesStore.toggleFavorite(stationId)
+        }
+    }
+
+    fun onLocationPermissionResult(granted: Boolean) {
+        _uiState.update { it.copy(hasLocationPermission = granted) }
+        if (granted) {
+            refreshGpsLocation(silent = false)
+        } else {
+            showSnackbar("Usando Cuenca capital. Pulsa largo en el mapa para cambiar de punto.")
+        }
+    }
+
+    fun refreshGpsLocation(silent: Boolean = false) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLocatingGps = true) }
+            val gpsLocation = locationProvider.getCurrentLocationOrNull()
+            if (gpsLocation != null) {
+                _uiState.update { state ->
+                    recomputeDerivedState(
+                        state.copy(
+                            isLocatingGps = false,
+                            hasLocationPermission = true,
+                            referenceLocation = gpsLocation,
+                            mapCenterTrigger = System.currentTimeMillis()
+                        )
+                    )
+                }
+                if (!silent) showSnackbar("Ubicación centrada en tu GPS actual.")
+            } else {
+                _uiState.update { it.copy(isLocatingGps = false) }
+                if (!silent) {
+                    showSnackbar("No se pudo obtener señal GPS. Se mantiene la referencia actual.")
+                }
+            }
+        }
+    }
+
+    fun setCustomReferencePoint(latitude: Double, longitude: Double) {
+        _uiState.update { state ->
+            recomputeDerivedState(
+                state.copy(
+                    referenceLocation = ReferenceLocation(
+                        latitude = latitude,
+                        longitude = longitude,
+                        source = LocationSource.CUSTOM_PIN
+                    ),
+                    mapCenterTrigger = System.currentTimeMillis()
+                )
+            )
+        }
+        showSnackbar("Punto de referencia fijado en el mapa.")
+    }
+
+    fun resetToCuencaCapital() {
+        _uiState.update { state ->
+            recomputeDerivedState(
+                state.copy(
+                    referenceLocation = ReferenceLocation.CuencaCapital,
+                    mapCenterTrigger = System.currentTimeMillis()
+                )
+            )
+        }
+        showSnackbar("Referencia restablecida a Cuenca capital.")
+    }
+
+    // --- Top 10 ---
+    fun setRankingSortOrder(sortOrder: RankingSortOrder) {
+        _uiState.update { state ->
+            recomputeDerivedState(state.copy(rankingSortOrder = sortOrder))
+        }
+    }
+
+    fun setSearchQuery(query: String) {
+        _uiState.update { state ->
+            recomputeDerivedState(state.copy(searchQuery = query, showAllRanking = false))
+        }
+    }
+
+    fun setOnlyFavorites(onlyFavorites: Boolean) {
+        _uiState.update { state ->
+            recomputeDerivedState(state.copy(onlyFavorites = onlyFavorites, showAllRanking = false))
+        }
+    }
+
+    fun setShowAllRanking(showAll: Boolean) {
+        _uiState.update { it.copy(showAllRanking = showAll) }
+    }
+
+    // --- Calculadora ---
+    fun selectBaselineStation(stationId: String?) {
+        _uiState.update { state ->
+            recomputeDerivedState(state.copy(baselineStationId = stationId))
+        }
+    }
+
+    fun selectTargetStation(stationId: String?) {
+        _uiState.update { state ->
+            recomputeDerivedState(state.copy(targetStationId = stationId))
+        }
+    }
+
+    fun compareStationInCalculator(stationId: String) {
+        _uiState.update { state ->
+            recomputeDerivedState(
+                state.copy(
+                    targetStationId = stationId,
+                    selectedStationId = null,
+                    activeTab = MainTab.CALCULATOR
+                )
+            )
+        }
+    }
+
+    fun updateConsumption(consumptionLPer100: Double) {
+        val clamped = consumptionLPer100.coerceIn(1.0, 30.0)
+        viewModelScope.launch {
+            preferencesStore.updateCalculatorSettings(
+                latestPrefs.calculatorSettings.copy(consumptionLPer100Km = clamped)
+            )
+        }
+    }
+
+    fun updateLitersToRefuel(liters: Double) {
+        val clamped = liters.coerceIn(5.0, 200.0)
+        viewModelScope.launch {
+            preferencesStore.updateCalculatorSettings(
+                latestPrefs.calculatorSettings.copy(litersToRefuel = clamped)
+            )
+        }
+    }
+
+    fun updateTripMode(tripMode: TripMode) {
+        viewModelScope.launch {
+            preferencesStore.updateCalculatorSettings(
+                latestPrefs.calculatorSettings.copy(tripMode = tripMode)
+            )
+        }
+    }
+
+    fun showSnackbar(message: String) {
+        _uiState.update { it.copy(snackbarMessage = message) }
+    }
+
+    fun clearSnackbar() {
+        _uiState.update { it.copy(snackbarMessage = null) }
+    }
+
+    private fun updateCooldownTimer(lastManualRefreshEpochMs: Long) {
+        cooldownJob?.cancel()
+        val initialRemaining = calculateCooldownRemainingSec(lastManualRefreshEpochMs)
+        _uiState.update { it.copy(refreshCooldownSec = initialRemaining) }
+        if (initialRemaining > 0) {
+            cooldownJob = viewModelScope.launch {
+                while (true) {
+                    val remaining = calculateCooldownRemainingSec(lastManualRefreshEpochMs)
+                    _uiState.update { it.copy(refreshCooldownSec = remaining) }
+                    if (remaining <= 0) break
+                    delay(1_000L)
+                }
+            }
+        }
+    }
+
+    private fun calculateCooldownRemainingSec(lastManualRefreshEpochMs: Long): Int {
+        if (lastManualRefreshEpochMs <= 0L) return 0
+        val elapsedMs = System.currentTimeMillis() - lastManualRefreshEpochMs
+        val remainingMs = MANUAL_REFRESH_COOLDOWN_MS - elapsedMs
+        return if (remainingMs > 0) ((remainingMs + 999L) / 1000L).toInt() else 0
+    }
+
+    private fun recomputeDerivedState(state: GasoCuencaUiState): GasoCuencaUiState {
+        val fuel = state.selectedFuel
+        val ref = state.referenceLocation
+        val radiusKm = state.selectedRadius.radiusKm
+        val favorites = latestPrefs.favoriteStationIds
+
+        // 1. Filtrar por tipo de venta (P / R), precio disponible y radio activo
+        val rawInRadius = allRawStations.mapNotNull { station ->
+            if (!state.includeRestricted && station.isRestricted) return@mapNotNull null
+            val price = station.priceFor(fuel) ?: return@mapNotNull null
+            val straightKm = GeoUtils.haversineKm(
+                ref.latitude,
+                ref.longitude,
+                station.latitude,
+                station.longitude
+            )
+            if (radiusKm != null && straightKm > radiusKm) return@mapNotNull null
+            Triple(station, price, straightKm)
+        }
+
+        val allPrices = rawInRadius.map { it.second }
+        val summary = PricePercentileUtils.summarize(allPrices)
+
+        val stationsWithMetrics = rawInRadius.map { (station, price, straightKm) ->
+            StationWithMetrics(
+                station = station,
+                selectedPrice = price,
+                straightDistanceKm = straightKm,
+                estimatedRoadDistanceKm = GeoUtils.estimatedRoadKm(straightKm),
+                priceTier = PricePercentileUtils.classifyPrice(price, allPrices),
+                isFavorite = station.id in favorites
+            )
+        }.sortedWith(compareBy<StationWithMetrics> { it.selectedPrice }.thenBy { it.straightDistanceKm })
+
+        // 2. Lista de Top 10 / Ranking con búsqueda y filtro de favoritos
+        val query = state.searchQuery.trim().lowercase()
+        val rankingFiltered = stationsWithMetrics
+            .filter { item ->
+                if (state.onlyFavorites && !item.isFavorite) return@filter false
+                if (query.isEmpty()) return@filter true
+                item.station.brand.lowercase().contains(query) ||
+                    item.station.locality.lowercase().contains(query) ||
+                    item.station.municipality.lowercase().contains(query) ||
+                    item.station.address.lowercase().contains(query)
+            }
+            .let { list ->
+                when (state.rankingSortOrder) {
+                    RankingSortOrder.PRICE ->
+                        list.sortedWith(compareBy<StationWithMetrics> { it.selectedPrice }.thenBy { it.straightDistanceKm })
+                    RankingSortOrder.DISTANCE ->
+                        list.sortedWith(compareBy<StationWithMetrics> { it.straightDistanceKm }.thenBy { it.selectedPrice })
+                }
+            }
+
+        // 3. Calculadora realista: comparar más cercana (o seleccionada/favorita) vs más barata (o seleccionada)
+        val nearestStation = stationsWithMetrics.minByOrNull { it.straightDistanceKm }
+        val cheapestStation = stationsWithMetrics.minByOrNull { it.selectedPrice }
+
+        val resolvedBaseline = state.baselineStationId
+            ?.let { id -> stationsWithMetrics.firstOrNull { it.station.id == id } }
+            ?: nearestStation
+
+        val resolvedTarget = state.targetStationId
+            ?.let { id -> stationsWithMetrics.firstOrNull { it.station.id == id } }
+            ?: cheapestStation
+
+        val comparison = if (resolvedBaseline != null && resolvedTarget != null) {
+            SavingsCalculator.calculate(
+                baselineStation = resolvedBaseline,
+                targetStation = resolvedTarget,
+                settings = state.calculatorSettings
+            )
+        } else {
+            null
+        }
+
+        val validSelectedStationId = state.selectedStationId
+            ?.takeIf { id -> stationsWithMetrics.any { it.station.id == id } }
+
+        return state.copy(
+            stationsInRadius = stationsWithMetrics,
+            priceSummary = summary,
+            selectedStationId = validSelectedStationId,
+            filteredRankingStations = rankingFiltered,
+            comparisonResult = comparison
+        )
+    }
+
+    companion object {
+        const val MANUAL_REFRESH_COOLDOWN_MS = 2L * 60L * 1000L // 2 minutos
+
+        fun factory(application: Application): ViewModelProvider.Factory =
+            object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                    val repository = FuelStationRepository(
+                        apiClient = MitecoApiClient(),
+                        cacheManager = StationCacheManager(application.cacheDir)
+                    )
+                    val prefs = UserPreferencesStore(application)
+                    val locationProvider = DeviceLocationProvider(application)
+                    return GasoCuencaViewModel(repository, prefs, locationProvider) as T
+                }
+            }
+    }
+}

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="0.62"
+        android:scaleY="0.62"
+        android:translateX="20.52"
+        android:translateY="20.52">
+        <!-- Surtidor estilizado -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M28,22 C28,17.58 31.58,14 36,14 L62,14 C66.42,14 70,17.58 70,22 L70,86 L74,86 C76.21,86 78,87.79 78,90 L78,92 L20,92 L20,90 C20,87.79 21.79,86 24,86 L28,86 Z" />
+        <!-- Pantalla del surtidor -->
+        <path
+            android:fillColor="#0F766E"
+            android:pathData="M36,24 L62,24 L62,44 L36,44 Z" />
+        <!-- Gota de ahorro -->
+        <path
+            android:fillColor="#F59E0B"
+            android:pathData="M49,54 C49,54 39,65 39,71 C39,76.52 43.48,81 49,81 C54.52,81 59,76.52 59,71 C59,65 49,54 49,54 Z" />
+        <!-- Manguera -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M70,36 L77,36 C81.97,36 86,40.03 86,45 L86,67 C86,70.31 83.31,73 80,73 C76.69,73 74,70.31 74,67 L74,52 L70,52 L70,46 L74,46 C77.31,46 80,48.69 80,52 L80,67 C80,67.55 80.45,68 81,68 C81.55,68 82,67.55 82,67 L82,45 C82,42.24 79.76,40 77,40 L70,40 Z" />
+        <!-- Boquerel -->
+        <path
+            android:fillColor="#F59E0B"
+            android:pathData="M79,23 L89,33 L85,37 L75,27 Z" />
+    </group>
+</vector>
