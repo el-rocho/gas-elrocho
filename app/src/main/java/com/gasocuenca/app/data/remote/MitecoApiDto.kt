@@ -31,8 +31,11 @@ data class MitecoStationDto(
     @SerialName("Precio Gasoleo A") val priceGasoleoA: String = "",
     @SerialName("Precio Gasoleo Premium") val priceGasoleoPremium: String = "",
     @SerialName("Precio Gasolina 95 E10") val priceGasolina95E10: String = "",
+    @SerialName("Precio Gasolina 95 E5 Premium") val priceGasolina95E5Premium: String = "",
     @SerialName("Precio Gasolina 98 E10") val priceGasolina98E10: String = "",
     @SerialName("Precio Gasoleo B") val priceGasoleoB: String = "",
+    @SerialName("Precio Diésel Renovable") val priceDieselRenovable: String = "",
+    @SerialName("Precio Adblue") val priceAdblue: String = "",
     @SerialName("Precio Gases licuados del petróleo") val priceGlp: String = "",
     @SerialName("Precio Gas Natural Comprimido") val priceGnc: String = ""
 )
@@ -90,23 +93,27 @@ object MitecoStationParser {
         }
 
         val extras = buildMap {
+            parsePositivePrice(priceGasolina95E5Premium)?.let { put("Gasolina 95 E5 Premium", it) }
             parsePositivePrice(priceGasolina95E10)?.let { put("Gasolina 95 E10", it) }
             parsePositivePrice(priceGasolina98E10)?.let { put("Gasolina 98 E10", it) }
             parsePositivePrice(priceGasoleoB)?.let { put("Gasóleo B", it) }
+            parsePositivePrice(priceDieselRenovable)?.let { put("Diésel Renovable", it) }
+            parsePositivePrice(priceAdblue)?.let { put("AdBlue", it) }
             parsePositivePrice(priceGlp)?.let { put("GLP", it) }
             parsePositivePrice(priceGnc)?.let { put("GNC", it) }
         }
 
         val cleanSaleType = saleType.trim().uppercase().ifBlank { "P" }
-        val cleanSchedule = schedule.trim()
-        val stationId = id.trim().ifBlank { "${lat}_${lon}_${brand.trim()}" }
+        val cleanSchedule = normalizeSpaces(schedule)
+        val cleanBrand = normalizeSpaces(brand)
+        val stationId = id.trim().ifBlank { "${lat}_${lon}_${cleanBrand}" }
 
         return GasStation(
             id = stationId,
-            brand = brand.trim(),
-            address = address.trim(),
-            locality = locality.trim(),
-            municipality = municipality.trim(),
+            brand = cleanBrand,
+            address = normalizeSpaces(address),
+            locality = normalizeSpaces(locality),
+            municipality = normalizeSpaces(municipality),
             postalCode = postalCode.trim(),
             schedule = cleanSchedule,
             is24Hours = is24HourSchedule(cleanSchedule),
@@ -118,4 +125,7 @@ object MitecoStationParser {
             extraPrices = extras
         )
     }
+
+    private fun normalizeSpaces(value: String): String =
+        value.trim().replace(Regex("\\s+"), " ")
 }
