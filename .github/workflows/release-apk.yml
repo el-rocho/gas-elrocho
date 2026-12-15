@@ -84,16 +84,21 @@ jobs:
           name: GasoCuenca ${{ steps.meta.outputs.tag }}
           generate_release_notes: true
           body: |
+            <p align="center">
+              <img src="https://raw.githubusercontent.com/el-rocho/gas-elrocho/main/assets/icon.png" alt="GasoCuenca" width="84" height="84" />
+            </p>
+
             ## GasoCuenca ${{ steps.meta.outputs.tag }}
 
-            APK nativo de Android (Kotlin + Jetpack Compose, sin Google Play Services, compatible con GrapheneOS y Obtainium).
+            Consulta los precios oficiales de carburantes en **cualquier provincia de España** con mapa interactivo, Top 10 y calculadora de ahorro. Gratis, sin anuncios y compatible con GrapheneOS y Obtainium.
 
             - **Archivo instalable:** `GasoCuenca-${{ steps.meta.outputs.tag }}.apk`
             - **Tipo de firma:** `${{ steps.build.outputs.variant }}`
-            - **Compatibilidad:** Android 8.0+ (`minSdk 26`, `targetSdk 35`)
+            - **Compatibilidad:** Android 8.0 o superior
 
-            ### Instalación con Obtainium
-            Añade la URL del repositorio `https://github.com/el-rocho/gas-elrocho` en Obtainium para descargar y gestionar versiones directamente desde GitHub Releases.
+            ### Cómo instalar o actualizar
+            - **Descarga directa:** baja el archivo `GasoCuenca-${{ steps.meta.outputs.tag }}.apk` y ábrelo en tu móvil Android.
+            - **Con Obtainium:** añade `https://github.com/el-rocho/gas-elrocho` para recibir nuevas versiones automáticamente.
           files: |
             release-assets/*.apk
             release-assets/SHA256SUMS.txt
