@@ -40,7 +40,6 @@ fun PriceTier.toColor(): Color = when (this) {
 fun PriceSummaryBar(
     summary: PriceSummary?,
     apiDate: String,
-    loadedFromCache: Boolean,
     isRefreshing: Boolean,
     refreshCooldownSec: Int,
     onRefreshClick: () -> Unit,
@@ -99,12 +98,11 @@ fun PriceSummaryBar(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val sourceTag = if (loadedFromCache) "caché" else "en vivo"
                 val providerLabel = if (isCustomApi) "API personalizada" else "MITECO"
                 val dateLabel = when {
-                    apiDate.isNotBlank() -> "$providerLabel: $apiDate ($sourceTag)"
-                    isCustomApi -> "API personalizada ($sourceTag)"
-                    else -> "Datos del Ministerio ($sourceTag)"
+                    apiDate.isNotBlank() -> "$providerLabel: $apiDate"
+                    isCustomApi -> "API personalizada"
+                    else -> "Datos del Ministerio"
                 }
                 Text(
                     text = dateLabel,
@@ -128,7 +126,7 @@ fun PriceSummaryBar(
                     } else {
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "Actualizar ahora",
+                            contentDescription = "Actualizar",
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -137,7 +135,7 @@ fun PriceSummaryBar(
                         text = when {
                             isRefreshing -> "Actualizando…"
                             cooldownActive -> "Espera ${refreshCooldownSec}s"
-                            else -> "Actualizar ahora"
+                            else -> "Actualizar"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold

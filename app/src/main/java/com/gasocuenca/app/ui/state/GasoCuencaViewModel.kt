@@ -35,8 +35,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 enum class RankingSortOrder(val label: String) {
-    PRICE("Más baratas"),
-    DISTANCE("Más cercanas")
+    PRICE("Baratas"),
+    DISTANCE("Cercanas")
 }
 
 enum class MainTab(val label: String) {

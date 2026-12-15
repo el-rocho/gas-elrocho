@@ -131,7 +131,7 @@ class DataParsingAndGeoTest {
         val labels = RadiusFilter.entries.map { it.label }
         val kms = RadiusFilter.entries.map { it.radiusKm }
 
-        assertEquals(listOf("5 km", "10 km", "15 km", "Toda la provincia"), labels)
+        assertEquals(listOf("5 km", "10 km", "15 km", "Provincia"), labels)
         assertEquals(listOf(5.0, 10.0, 15.0, null), kms)
     }
 

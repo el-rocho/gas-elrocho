@@ -11,7 +11,7 @@ enum class TripMode(
         distanceMultiplier = 2.0
     ),
     DETOUR_ONE_WAY(
-        label = "Solo desvío / de paso",
+        label = "Desvío / de paso",
         description = "Cuenta solo el desvío de ida (×1)",
         distanceMultiplier = 1.0
     )

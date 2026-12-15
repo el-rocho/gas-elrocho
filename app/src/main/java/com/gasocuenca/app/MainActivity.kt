@@ -268,7 +268,6 @@ private fun GasoCuencaRoot(
                 PriceSummaryBar(
                     summary = uiState.priceSummary,
                     apiDate = uiState.apiDate,
-                    loadedFromCache = uiState.loadedFromCache,
                     isRefreshing = uiState.isRefreshing,
                     refreshCooldownSec = uiState.refreshCooldownSec,
                     onRefreshClick = viewModel::refreshNow,

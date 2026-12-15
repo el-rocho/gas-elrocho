@@ -5,7 +5,7 @@ Aplicación nativa Android en **Kotlin + Jetpack Compose (Material 3)** para con
 ## Funcionalidades principales
 
 - **Selector de las 52 provincias españolas (MITECO) + API personalizable:** consulta directa al endpoint público del Ministerio (`FiltroProvincia/XX`, con Cuenca `16` por defecto) usando `OkHttp` + `Kotlinx Serialization` + Coroutines. Desde **Filtros y configuración → Provincia (España)** puedes buscar y elegir cualquiera de las 52 provincias (incluyendo Ceuta y Melilla), y en **Fuente de datos (API)** puedes configurar además una URL o cabecera HTTP personalizada.
-- **Caché local inteligente por provincia (30 min):** guarda el JSON descargado en `cacheDir` aislado por provincia. Si es válido carga al instante desde disco; si falla la red, hace fallback a la última caché disponible. Incluye botón **"Actualizar ahora"** con *cooldown* de 2 minutos y fecha oficial exacta (`Fecha`) del JSON.
+- **Caché local inteligente por provincia (30 min):** guarda el JSON descargado en `cacheDir` aislado por provincia. Si es válido carga al instante desde disco; si falla la red, hace fallback a la última caché disponible. Incluye botón **"Actualizar"** con *cooldown* de 2 minutos y fecha oficial exacta (`Fecha`) del JSON.
 - **Limpieza y filtrado real:**
   - Conversión robusta de decimales españoles con coma (`"1,549"`, `"-2,137400"`) a `Double`.
   - Descarte automático de estaciones sin precio para el combustible elegido o con coordenadas inválidas.
@@ -14,13 +14,13 @@ Aplicación nativa Android en **Kotlin + Jetpack Compose (Material 3)** para con
   - Sin Google Maps SDK ni API Keys, configurado con `User-Agent` propio y caché de tiles en `cacheDir`.
   - Centrado automático en la capital de la provincia elegida (por defecto **Cuenca capital, `40.0704, -2.1374`**).
   - GPS opcional con `LocationManager` nativo (sin dependencia de Google Play Services), **pulsación prolongada en el mapa** y botón flotante **Centrar radio en el centro del mapa** para fijar el radio de búsqueda exactamente donde necesites.
-  - Radio configurable (`5 km`, `10 km` por defecto, `15 km`, `Toda la provincia`), marcadores coloreados por percentil de precio (verde / ámbar / rojo) con etiqueta de precio y barra resumen (mínimo, medio y máximo).
+  - Radio configurable (`5 km`, `10 km` por defecto, `15 km`, `Provincia`), marcadores coloreados por percentil de precio (verde / ámbar / rojo) con etiqueta de precio y barra resumen (mínimo, medio y máximo).
 - **Combustibles y ficha de estación:**
   - Selector rápido: **Gasolina 95 E5**, **Gasolina 98 E5**, **Gasóleo A (Diésel)** y **Gasóleo Premium**.
   - Ficha en *Bottom Sheet* con todos los precios de la estación, horario destacando **24H**, favoritos persistidos en `DataStore` y botón **"Cómo llegar"** mediante `Intent` nativo (`geo:lat,lon?q=lat,lon(Rotulo)`).
 - **Top 10 y Calculadora realista ("¿Me compensa ir?"):**
   - Ranking ordenable por precio o distancia, buscador por localidad/rótulo y filtro de favoritas.
-  - Comparador de gasolinera cercana/favorita frente a una más barata con consumo (`L/100 km`), litros a repostar y modo **Ida y vuelta (×2)** o **Solo desvío / de paso (×1)** persistidos en `DataStore`.
+  - Comparador de gasolinera cercana/favorita frente a una más barata con consumo (`L/100 km`), litros a repostar y modo **Ida y vuelta (×2)** o **Desvío / de paso (×1)** persistidos en `DataStore`.
   - Aplica un **factor corrector ×1,25** sobre la distancia Haversine en línea recta para aproximar los km reales por carretera, mostrando coste del trayecto, ahorro bruto y **ahorro neto final en euros** (verde si compensa, rojo si pierdes dinero).
 - **Tema día / noche con selector rápido:** switch en la barra superior junto al botón de configuración (persistido en `DataStore`, siguiendo al sistema por defecto) y permisos mínimos (`INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_COARSE_LOCATION`, `ACCESS_FINE_LOCATION`).
 

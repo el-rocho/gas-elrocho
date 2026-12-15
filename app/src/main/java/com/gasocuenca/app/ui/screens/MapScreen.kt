@@ -360,7 +360,7 @@ fun MapScreen(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "Pulsa largo o usa la diana para mover el radio",
+                    text = "Pulsa largo para centrar el área",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

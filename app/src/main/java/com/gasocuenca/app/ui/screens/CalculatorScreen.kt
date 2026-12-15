@@ -135,11 +135,6 @@ fun CalculatorScreen(
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(
-            text = "¿Me compensa ir a otra gasolinera?",
-            style = MaterialTheme.typography.titleLarge
-        )
-
         // Tarjeta de resultado neto
         SavingsResultCard(result = result, settings = settings)
 
@@ -156,37 +151,34 @@ fun CalculatorScreen(
                     style = MaterialTheme.typography.titleMedium
                 )
 
-                // Accesos rápidos para estación de referencia (Más cercana + Favoritas)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FilterChip(
-                        selected = baselineStationId == null,
-                        onClick = { onSelectBaseline(null) },
-                        label = { Text("Más cercana (auto)") }
-                    )
-                    favoriteStations.forEach { fav ->
-                        FilterChip(
-                            selected = baselineStationId == fav.station.id,
-                            onClick = { onSelectBaseline(fav.station.id) },
-                            label = {
-                                Text(
-                                    text = fav.station.displayName,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Rounded.Favorite,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                            }
-                        )
+                // Accesos rápidos para estación de referencia (Favoritas)
+                if (favoriteStations.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        favoriteStations.forEach { fav ->
+                            FilterChip(
+                                selected = baselineStationId == fav.station.id,
+                                onClick = { onSelectBaseline(fav.station.id) },
+                                label = {
+                                    Text(
+                                        text = fav.station.displayName,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Favorite,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            )
+                        }
                     }
                 }
 
@@ -319,7 +311,7 @@ fun CalculatorScreen(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Cálculo realista: las distancias en línea recta (Haversine) se multiplican por un factor corrector de ${String.format(Locale("es", "ES"), "%.2f", GeoUtils.ROAD_DISTANCE_FACTOR)} para aproximar los km reales por carretera. Los parámetros se guardan automáticamente.",
+                    text = "Los kilómetros por carretera se calculan aproximadamente multiplicando la distancia en línea recta por el factor corrector ${String.format(Locale("es", "ES"), "%.2f", GeoUtils.ROAD_DISTANCE_FACTOR)}. Los parámetros se guardan automáticamente.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -357,35 +349,48 @@ private fun SavingsResultCard(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Icon(
-                    imageVector = if (worthIt) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
-                    contentDescription = null,
-                    tint = accentColor,
-                    modifier = Modifier.size(26.dp)
-                )
-                Column {
-                    Text(
-                        text = if (worthIt) "¡Te compensa ir!" else "No te compensa desplazarte",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = accentColor
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = if (worthIt) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier.size(24.dp)
                     )
-                    Text(
-                        text = "Ahorro neto final estimado",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
-                    )
+                    Column {
+                        Text(
+                            text = if (worthIt) "¡Te compensa ir!" else "No te compensa",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = accentColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "Ahorro neto estimado",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = formatEuros(result.netSavingsEur, signed = true),
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
+                    color = accentColor,
+                    maxLines = 1,
+                    softWrap = false
+                )
             }
-
-            Text(
-                text = formatEuros(result.netSavingsEur, signed = true),
-                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
-                color = accentColor
-            )
 
             HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f))
 
@@ -398,7 +403,7 @@ private fun SavingsResultCard(
                 value = formatEuros(-result.tripFuelCostEur, signed = true)
             )
             ResultBreakdownRow(
-                label = "Desvío real estimado (×1,25 · ${settings.tripMode.label})",
+                label = "Desvío real estimado",
                 value = "${formatDistanceKm(result.effectiveTripKm)} (recta: ${formatDistanceKm(result.extraStraightDistanceKm)})"
             )
         }

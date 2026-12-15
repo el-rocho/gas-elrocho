@@ -167,16 +167,6 @@ fun FilterControlsSheet(
                         )
                     }
                 }
-
-                Text(
-                    text = if (customApiUrl.isNotBlank()) {
-                        "Tienes una API personalizada activa; esta sustituye al endpoint oficial de la provincia."
-                    } else {
-                        "Al cambiar de provincia se cargan sus gasolineras y se centra el mapa en su capital. Luego podrás mover el radio a cualquier punto del mapa."
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
 
             HorizontalDivider()
@@ -231,11 +221,11 @@ fun FilterControlsSheet(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(
-                            text = "Incluir estaciones restringidas",
+                            text = "Incluir estaciones restringidas (R)",
                             style = MaterialTheme.typography.titleMedium
                         )
                         Text(
-                            text = "Muestra también tipo \"R\" marcadas como Solo socios / Cooperativa",
+                            text = "Solo socios / Cooperativa",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -362,7 +352,7 @@ fun FilterControlsSheet(
 
                 if (apiSectionExpanded) {
                     Text(
-                        text = "Por defecto se consulta el endpoint oficial de la provincia seleccionada. Si el Ministerio cambia de dominio o quieres usar tu propia API JSON compatible, puedes configurarla aquí.",
+                        text = "Por defecto se consulta la fuente de datos oficial MITECO. Si quieres utilizar otra API JSON compatible, puedes configurarla aquí.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
