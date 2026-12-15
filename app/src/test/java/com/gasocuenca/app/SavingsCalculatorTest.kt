@@ -19,7 +19,8 @@ class SavingsCalculatorTest {
     private fun fakeStation(
         id: String,
         price: Double,
-        straightKm: Double
+        straightKm: Double,
+        isFavorite: Boolean = false
     ): StationWithMetrics {
         val station = GasStation(
             id = id,
@@ -42,7 +43,7 @@ class SavingsCalculatorTest {
             straightDistanceKm = straightKm,
             estimatedRoadDistanceKm = GeoUtils.estimatedRoadKm(straightKm),
             priceTier = PriceTier.CHEAP,
-            isFavorite = false
+            isFavorite = isFavorite
         )
     }
 
@@ -125,5 +126,32 @@ class SavingsCalculatorTest {
         // Si todos los precios son iguales, todas se muestran como baratas
         val identical = listOf(1.50, 1.50, 1.50)
         assertEquals(PriceTier.CHEAP, PricePercentileUtils.classifyPrice(1.50, identical))
+    }
+
+    @Test
+    fun resolveDefaultBaseline_usesNearestFavoriteWhenFavoritesExist() {
+        val nearestNonFav = fakeStation(id = "moeve", price = 1.799, straightKm = 1.5, isFavorite = false)
+        val nearerFav = fakeStation(id = "ballenoil", price = 1.599, straightKm = 3.2, isFavorite = true)
+        val fartherFav = fakeStation(id = "alcampo", price = 1.529, straightKm = 5.3, isFavorite = true)
+
+        // Sin favoritas -> elige la más cercana en general
+        val noFavsList = listOf(
+            nearestNonFav,
+            nearerFav.copy(isFavorite = false),
+            fartherFav.copy(isFavorite = false)
+        )
+        assertEquals("moeve", SavingsCalculator.resolveDefaultBaseline(noFavsList)?.station?.id)
+
+        // Con una sola favorita (aunque esté más lejos) -> elige esa favorita
+        val singleFavList = listOf(
+            nearestNonFav,
+            nearerFav.copy(isFavorite = false),
+            fartherFav
+        )
+        assertEquals("alcampo", SavingsCalculator.resolveDefaultBaseline(singleFavList)?.station?.id)
+
+        // Con varias favoritas -> elige la más cercana entre las favoritas
+        val multiFavList = listOf(nearestNonFav, fartherFav, nearerFav)
+        assertEquals("ballenoil", SavingsCalculator.resolveDefaultBaseline(multiFavList)?.station?.id)
     }
 }

@@ -105,7 +105,7 @@ fun CalculatorScreen(
         stations.sortedBy { it.selectedPrice }
     }
     val favoriteStations = remember(stations) {
-        stations.filter { it.isFavorite }
+        stations.filter { it.isFavorite }.sortedBy { it.straightDistanceKm }
     }
 
     var consumptionText by remember {
@@ -161,7 +161,7 @@ fun CalculatorScreen(
                     ) {
                         favoriteStations.forEach { fav ->
                             FilterChip(
-                                selected = baselineStationId == fav.station.id,
+                                selected = result.baselineStation.station.id == fav.station.id,
                                 onClick = { onSelectBaseline(fav.station.id) },
                                 label = {
                                     Text(

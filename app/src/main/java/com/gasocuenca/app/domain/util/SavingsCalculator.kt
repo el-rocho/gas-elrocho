@@ -7,6 +7,18 @@ import com.gasocuenca.app.domain.model.StationWithMetrics
 object SavingsCalculator {
 
     /**
+     * Resuelve la estación habitual por defecto para la comparativa:
+     * - Si el usuario tiene gasolineras favoritas dentro del radio activo, elige la más cercana entre ellas.
+     * - Si no hay favoritas, utiliza la gasolinera más cercana en general.
+     */
+    fun resolveDefaultBaseline(stations: List<StationWithMetrics>): StationWithMetrics? {
+        val nearestFavorite = stations
+            .filter { it.isFavorite }
+            .minByOrNull { it.straightDistanceKm }
+        return nearestFavorite ?: stations.minByOrNull { it.straightDistanceKm }
+    }
+
+    /**
      * Calcula si compensa desplazarse a [targetStation] frente a repostar en [baselineStation].
      *
      * Usa la diferencia positiva de distancia desde el punto de referencia (con factor corrector

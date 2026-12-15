@@ -481,6 +481,7 @@ class GasoCuencaViewModel(
     }
 
     fun toggleFavorite(stationId: String) {
+        _uiState.update { it.copy(baselineStationId = null) }
         viewModelScope.launch {
             preferencesStore.toggleFavorite(stationId)
         }
@@ -749,13 +750,13 @@ class GasoCuencaViewModel(
                 }
             }
 
-        // 3. Calculadora realista: comparar más cercana (o seleccionada/favorita) vs más barata (o seleccionada)
-        val nearestStation = stationsWithMetrics.minByOrNull { it.straightDistanceKm }
+        // 3. Calculadora realista: comparar favorita más cercana (o más cercana si no hay favoritas) vs más barata
+        val defaultBaseline = SavingsCalculator.resolveDefaultBaseline(stationsWithMetrics)
         val cheapestStation = stationsWithMetrics.minByOrNull { it.selectedPrice }
 
         val resolvedBaseline = state.baselineStationId
             ?.let { id -> stationsWithMetrics.firstOrNull { it.station.id == id } }
-            ?: nearestStation
+            ?: defaultBaseline
 
         val resolvedTarget = state.targetStationId
             ?.let { id -> stationsWithMetrics.firstOrNull { it.station.id == id } }
