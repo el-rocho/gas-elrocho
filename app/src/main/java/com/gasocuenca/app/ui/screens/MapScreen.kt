@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Tune
@@ -46,6 +47,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -70,12 +72,14 @@ import android.graphics.Color as AndroidColor
 fun MapScreen(
     stations: List<StationWithMetrics>,
     referenceLocation: ReferenceLocation,
+    locationSummaryLabel: String,
     selectedRadius: RadiusFilter,
     includeRestricted: Boolean,
     isLocatingGps: Boolean,
     mapCenterTrigger: Long,
     onStationClick: (String) -> Unit,
     onLongPressMap: (Double, Double) -> Unit,
+    onCenterRadiusAtMapCenter: (Double, Double) -> Unit,
     onGpsButtonClick: () -> Unit,
     onOpenFiltersClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -85,9 +89,13 @@ fun MapScreen(
 
     val currentOnStationClick by rememberUpdatedState(onStationClick)
     val currentOnLongPressMap by rememberUpdatedState(onLongPressMap)
+    val currentOnCenterRadiusAtMapCenter by rememberUpdatedState(onCenterRadiusAtMapCenter)
 
     var lastAppliedCenterTrigger by remember { mutableLongStateOf(mapCenterTrigger) }
     var lastAppliedRadius by remember { mutableStateOf(selectedRadius) }
+    var lastRenderedOverlayKey by remember {
+        mutableStateOf<Triple<List<StationWithMetrics>, ReferenceLocation, RadiusFilter>?>(null)
+    }
 
     val mapView = remember {
         MapView(context).apply {
@@ -102,7 +110,7 @@ fun MapScreen(
             setTileSource(TileSourceFactory.MAPNIK)
             setMultiTouchControls(true)
             zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
-            minZoomLevel = 8.0
+            minZoomLevel = 6.0
             maxZoomLevel = 19.0
             controller.setZoom(zoomForRadius(selectedRadius))
             controller.setCenter(
@@ -172,6 +180,12 @@ fun MapScreen(
                     view.controller.setZoom(zoomForRadius(selectedRadius))
                 }
 
+                val overlayKey = Triple(stations, referenceLocation, selectedRadius)
+                if (overlayKey == lastRenderedOverlayKey) {
+                    return@AndroidView
+                }
+                lastRenderedOverlayKey = overlayKey
+
                 view.overlays.clear()
 
                 // 1. Captura de pulsación prolongada para fijar punto manual
@@ -204,12 +218,12 @@ fun MapScreen(
                     view.overlays.add(circlePolygon)
                 }
 
-                // 3. Marcador del punto de referencia (GPS / Cuenca / Punto manual)
+                // 3. Marcador del punto de referencia (GPS / Capital / Punto manual)
                 val refMarker = Marker(view).apply {
                     position = centerGeoPoint
                     setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
                     icon = createReferencePinDrawable(context)
-                    title = referenceLocation.source.label
+                    title = referenceLocation.label
                     setOnMarkerClickListener { _, _ -> true }
                 }
                 view.overlays.add(refMarker)
@@ -255,9 +269,12 @@ fun MapScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "${referenceLocation.source.label} · ${selectedRadius.label}",
+                    text = locationSummaryLabel,
                     style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
                 if (includeRestricted) {
                     Text(
@@ -270,7 +287,7 @@ fun MapScreen(
             }
         }
 
-        // Controles flotantes (Filtros + GPS)
+        // Controles flotantes (Centrar radio aquí + Filtros + GPS)
         Column(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
@@ -279,13 +296,27 @@ fun MapScreen(
             horizontalAlignment = Alignment.End
         ) {
             SmallFloatingActionButton(
+                onClick = {
+                    val center = mapView.mapCenter
+                    currentOnCenterRadiusAtMapCenter(center.latitude, center.longitude)
+                },
+                containerColor = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.primary
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.CenterFocusStrong,
+                    contentDescription = "Centrar radio en el centro del mapa"
+                )
+            }
+
+            SmallFloatingActionButton(
                 onClick = onOpenFiltersClick,
                 containerColor = MaterialTheme.colorScheme.surface,
                 contentColor = MaterialTheme.colorScheme.onSurface
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Tune,
-                    contentDescription = "Filtros de radio y acceso"
+                    contentDescription = "Filtros, provincia y configuración"
                 )
             }
 
@@ -308,11 +339,11 @@ fun MapScreen(
             }
         }
 
-        // Ayuda discreta de pulsación larga
+        // Ayuda discreta de pulsación larga y centrado de radio
         Surface(
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(12.dp),
+                .padding(start = 12.dp, bottom = 12.dp, end = 84.dp),
             shape = RoundedCornerShape(12.dp),
             color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
             tonalElevation = 2.dp
@@ -329,9 +360,11 @@ fun MapScreen(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "Mantén pulsado para fijar otro punto",
+                    text = "Pulsa largo o usa la diana para mover el radio",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }

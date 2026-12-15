@@ -13,6 +13,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.gasocuenca.app.domain.model.CalculatorSettings
 import com.gasocuenca.app.domain.model.FuelType
 import com.gasocuenca.app.domain.model.RadiusFilter
+import com.gasocuenca.app.domain.model.SpanishProvince
 import com.gasocuenca.app.domain.model.TripMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -26,12 +27,16 @@ data class UserPreferences(
     val calculatorSettings: CalculatorSettings = CalculatorSettings(),
     val selectedFuel: FuelType = FuelType.GASOLINA_95_E5,
     val selectedRadius: RadiusFilter = RadiusFilter.KM_10,
+    val selectedProvinceCode: String = SpanishProvince.DEFAULT.code,
     val includeRestricted: Boolean = false,
     val lastManualRefreshEpochMs: Long = 0L,
     val darkModeOverride: Boolean? = null,
     val customApiUrl: String = "",
     val customApiHeader: String = ""
-)
+) {
+    val selectedProvince: SpanishProvince
+        get() = SpanishProvince.fromCode(selectedProvinceCode)
+}
 
 class UserPreferencesStore(private val context: Context) {
 
@@ -42,6 +47,7 @@ class UserPreferencesStore(private val context: Context) {
         val TRIP_MODE = stringPreferencesKey("calc_trip_mode")
         val SELECTED_FUEL = stringPreferencesKey("selected_fuel")
         val SELECTED_RADIUS = stringPreferencesKey("selected_radius")
+        val SELECTED_PROVINCE_CODE = stringPreferencesKey("selected_province_code")
         val INCLUDE_RESTRICTED = booleanPreferencesKey("include_restricted")
         val LAST_MANUAL_REFRESH = longPreferencesKey("last_manual_refresh_epoch_ms")
         val DARK_MODE = booleanPreferencesKey("dark_mode_enabled")
@@ -62,6 +68,8 @@ class UserPreferencesStore(private val context: Context) {
             }
         } ?: RadiusFilter.KM_10
 
+        val provinceCode = SpanishProvince.fromCode(prefs[Keys.SELECTED_PROVINCE_CODE]).code
+
         val tripMode = prefs[Keys.TRIP_MODE]
             ?.let { name -> runCatching { TripMode.valueOf(name) }.getOrNull() }
             ?: TripMode.ROUND_TRIP
@@ -75,6 +83,7 @@ class UserPreferencesStore(private val context: Context) {
             ),
             selectedFuel = fuel,
             selectedRadius = radius,
+            selectedProvinceCode = provinceCode,
             includeRestricted = prefs[Keys.INCLUDE_RESTRICTED] ?: false,
             lastManualRefreshEpochMs = prefs[Keys.LAST_MANUAL_REFRESH] ?: 0L,
             darkModeOverride = prefs[Keys.DARK_MODE],
@@ -129,6 +138,13 @@ class UserPreferencesStore(private val context: Context) {
     suspend fun updateSelectedRadius(radiusFilter: RadiusFilter) {
         context.gasoCuencaDataStore.edit { prefs ->
             prefs[Keys.SELECTED_RADIUS] = radiusFilter.name
+        }
+    }
+
+    suspend fun updateSelectedProvinceCode(provinceCode: String) {
+        val normalized = SpanishProvince.fromCode(provinceCode).code
+        context.gasoCuencaDataStore.edit { prefs ->
+            prefs[Keys.SELECTED_PROVINCE_CODE] = normalized
         }
     }
 

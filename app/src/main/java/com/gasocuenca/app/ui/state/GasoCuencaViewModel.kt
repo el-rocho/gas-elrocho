@@ -16,6 +16,7 @@ import com.gasocuenca.app.domain.model.LocationSource
 import com.gasocuenca.app.domain.model.RadiusFilter
 import com.gasocuenca.app.domain.model.ReferenceLocation
 import com.gasocuenca.app.domain.model.SavingsComparisonResult
+import com.gasocuenca.app.domain.model.SpanishProvince
 import com.gasocuenca.app.domain.model.StationWithMetrics
 import com.gasocuenca.app.domain.model.TripMode
 import com.gasocuenca.app.domain.util.GeoUtils
@@ -54,6 +55,7 @@ data class GasoCuencaUiState(
     val loadedFromCache: Boolean = false,
     val selectedFuel: FuelType = FuelType.GASOLINA_95_E5,
     val selectedRadius: RadiusFilter = RadiusFilter.KM_10,
+    val selectedProvince: SpanishProvince = SpanishProvince.DEFAULT,
     val includeRestricted: Boolean = false,
     val darkModeOverride: Boolean? = null,
     val customApiUrl: String = "",
@@ -91,6 +93,21 @@ data class GasoCuencaUiState(
 
     val isCustomApiActive: Boolean
         get() = customApiUrl.isNotBlank()
+
+    val locationSummaryLabel: String
+        get() = when (referenceLocation.source) {
+            LocationSource.PROVINCE_CAPITAL -> {
+                val baseLabel = if (selectedProvince.capitalName.equals(selectedProvince.name, ignoreCase = true)) {
+                    selectedProvince.capitalLabel
+                } else {
+                    selectedProvince.name
+                }
+                "$baseLabel · ${selectedRadius.label}"
+            }
+            LocationSource.GPS,
+            LocationSource.CUSTOM_PIN ->
+                "${selectedProvince.name} · ${referenceLocation.label} · ${selectedRadius.label}"
+        }
 }
 
 class GasoCuencaViewModel(
@@ -102,6 +119,7 @@ class GasoCuencaViewModel(
     private var allRawStations: List<GasStation> = emptyList()
     private var latestPrefs: UserPreferences = UserPreferences()
     private var cooldownJob: Job? = null
+    private var provinceLoadJob: Job? = null
 
     private val _uiState = MutableStateFlow(
         GasoCuencaUiState(hasLocationPermission = locationProvider.hasLocationPermission())
@@ -119,10 +137,21 @@ class GasoCuencaViewModel(
                 latestPrefs = prefs
                 updateCooldownTimer(prefs.lastManualRefreshEpochMs)
                 _uiState.update { state ->
+                    val newProvince = prefs.selectedProvince
+                    val syncedReference = if (
+                        state.referenceLocation.source == LocationSource.PROVINCE_CAPITAL &&
+                        newProvince != state.selectedProvince
+                    ) {
+                        ReferenceLocation.forProvinceCapital(newProvince)
+                    } else {
+                        state.referenceLocation
+                    }
                     recomputeDerivedState(
                         state.copy(
                             selectedFuel = prefs.selectedFuel,
                             selectedRadius = prefs.selectedRadius,
+                            selectedProvince = newProvince,
+                            referenceLocation = syncedReference,
                             includeRestricted = prefs.includeRestricted,
                             darkModeOverride = prefs.darkModeOverride,
                             customApiUrl = prefs.customApiUrl,
@@ -137,11 +166,21 @@ class GasoCuencaViewModel(
 
     private fun loadInitialData() {
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             val initialPrefs = preferencesStore.preferencesFlow.first()
             latestPrefs = initialPrefs
+            val initialProvince = initialPrefs.selectedProvince
+            _uiState.update {
+                it.copy(
+                    isLoading = true,
+                    errorMessage = null,
+                    selectedProvince = initialProvince,
+                    referenceLocation = ReferenceLocation.forProvinceCapital(initialProvince),
+                    mapCenterTrigger = System.currentTimeMillis()
+                )
+            }
             runCatching {
                 repository.loadStations(
+                    provinceCode = initialProvince.code,
                     forceRefresh = false,
                     customEndpointUrl = initialPrefs.customApiUrl,
                     customHeader = initialPrefs.customApiHeader
@@ -190,10 +229,12 @@ class GasoCuencaViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isRefreshing = true, errorMessage = null) }
             val now = System.currentTimeMillis()
+            val province = latestPrefs.selectedProvince
             val customUrl = latestPrefs.customApiUrl
             val customHeader = latestPrefs.customApiHeader
             runCatching {
                 repository.loadStations(
+                    provinceCode = province.code,
                     forceRefresh = true,
                     nowEpochMs = now,
                     customEndpointUrl = customUrl,
@@ -224,7 +265,7 @@ class GasoCuencaViewModel(
                         customUrl.isNotBlank() ->
                             "Precios actualizados desde la API personalizada."
                         else ->
-                            "Precios actualizados desde el Ministerio."
+                            "Precios de ${province.name} actualizados desde el Ministerio."
                     }
                 )
             }.onFailure { error ->
@@ -264,6 +305,88 @@ class GasoCuencaViewModel(
         }
     }
 
+    fun selectProvince(province: SpanishProvince) {
+        val previousProvince = _uiState.value.selectedProvince
+        if (province == previousProvince && allRawStations.isNotEmpty()) {
+            resetToProvinceCapital()
+            return
+        }
+
+        provinceLoadJob?.cancel()
+        provinceLoadJob = viewModelScope.launch {
+            preferencesStore.updateSelectedProvinceCode(province.code)
+            val customUrl = latestPrefs.customApiUrl
+            val customHeader = latestPrefs.customApiHeader
+
+            _uiState.update { state ->
+                recomputeDerivedState(
+                    state.copy(
+                        selectedProvince = province,
+                        referenceLocation = ReferenceLocation.forProvinceCapital(province),
+                        mapCenterTrigger = System.currentTimeMillis(),
+                        isRefreshing = true,
+                        errorMessage = null,
+                        warningBanner = null,
+                        selectedStationId = null,
+                        baselineStationId = null,
+                        targetStationId = null,
+                        searchQuery = "",
+                        showAllRanking = false
+                    )
+                )
+            }
+
+            runCatching {
+                repository.loadStations(
+                    provinceCode = province.code,
+                    forceRefresh = false,
+                    customEndpointUrl = customUrl,
+                    customHeader = customHeader
+                )
+            }.onSuccess { result ->
+                allRawStations = result.stations
+                _uiState.update { state ->
+                    recomputeDerivedState(
+                        state.copy(
+                            isLoading = false,
+                            isRefreshing = false,
+                            errorMessage = null,
+                            apiDate = result.apiDate,
+                            loadedFromCache = result.loadedFromCache,
+                            warningBanner = if (result.isStaleFallback) {
+                                "Sin conexión a la API. Mostrando última caché guardada de ${province.name}."
+                            } else {
+                                null
+                            }
+                        )
+                    )
+                }
+                showSnackbar(
+                    if (customUrl.isNotBlank()) {
+                        "Mapa centrado en ${province.name}. La API personalizada sigue activa."
+                    } else {
+                        "Provincia cambiada a ${province.name} (${result.stations.size} EESS)."
+                    }
+                )
+            }.onFailure { error ->
+                _uiState.update { state ->
+                    state.copy(
+                        isLoading = false,
+                        isRefreshing = false,
+                        errorMessage = if (allRawStations.isEmpty()) {
+                            error.message ?: "No se pudieron cargar los datos de ${province.name}."
+                        } else {
+                            null
+                        }
+                    )
+                }
+                showSnackbar(
+                    "Error al cargar ${province.name}: ${error.message ?: "comprueba tu conexión"}"
+                )
+            }
+        }
+    }
+
     fun setIncludeRestricted(include: Boolean) {
         viewModelScope.launch {
             preferencesStore.updateIncludeRestricted(include)
@@ -297,8 +420,10 @@ class GasoCuencaViewModel(
             }
             preferencesStore.updateCustomApi(cleanUrl, cleanHeader)
             val now = System.currentTimeMillis()
+            val activeProvince = latestPrefs.selectedProvince
             runCatching {
                 repository.loadStations(
+                    provinceCode = activeProvince.code,
                     forceRefresh = true,
                     nowEpochMs = now,
                     customEndpointUrl = cleanUrl,
@@ -322,7 +447,7 @@ class GasoCuencaViewModel(
                 }
                 showSnackbar(
                     if (cleanUrl.isEmpty()) {
-                        "Restaurada la API oficial del Ministerio (${result.stations.size} EESS)."
+                        "Restaurada la API oficial · ${activeProvince.name} (${result.stations.size} EESS)."
                     } else {
                         "API personalizada guardada y verificada (${result.stations.size} EESS)."
                     }
@@ -366,7 +491,8 @@ class GasoCuencaViewModel(
         if (granted) {
             refreshGpsLocation(silent = false)
         } else {
-            showSnackbar("Usando Cuenca capital. Pulsa largo en el mapa para cambiar de punto.")
+            val province = _uiState.value.selectedProvince
+            showSnackbar("Usando ${province.capitalLabel}. Pulsa largo en el mapa para cambiar de punto.")
         }
     }
 
@@ -375,6 +501,34 @@ class GasoCuencaViewModel(
             _uiState.update { it.copy(isLocatingGps = true) }
             val gpsLocation = locationProvider.getCurrentLocationOrNull()
             if (gpsLocation != null) {
+                val activeProvince = _uiState.value.selectedProvince
+                val distanceToProvinceKm = GeoUtils.haversineKm(
+                    gpsLocation.latitude,
+                    gpsLocation.longitude,
+                    activeProvince.capitalLat,
+                    activeProvince.capitalLon
+                )
+                val hasNearbyLoadedStation = allRawStations.any { station ->
+                    GeoUtils.haversineKm(
+                        gpsLocation.latitude,
+                        gpsLocation.longitude,
+                        station.latitude,
+                        station.longitude
+                    ) <= 100.0
+                }
+
+                // En el centrado silencioso al abrir la app, no desplazamos el mapa si el usuario
+                // tiene seleccionada una provincia distinta a la de su ubicación GPS actual.
+                if (silent && distanceToProvinceKm > 220.0 && !hasNearbyLoadedStation) {
+                    _uiState.update {
+                        it.copy(
+                            isLocatingGps = false,
+                            hasLocationPermission = true
+                        )
+                    }
+                    return@launch
+                }
+
                 _uiState.update { state ->
                     recomputeDerivedState(
                         state.copy(
@@ -385,7 +539,15 @@ class GasoCuencaViewModel(
                         )
                     )
                 }
-                if (!silent) showSnackbar("Ubicación centrada en tu GPS actual.")
+                if (!silent) {
+                    if (_uiState.value.stationsInRadius.isEmpty() && distanceToProvinceKm > 150.0) {
+                        showSnackbar(
+                            "Ubicación centrada en tu GPS. Cambia la provincia en Configuración para ver gasolineras de tu zona."
+                        )
+                    } else {
+                        showSnackbar("Ubicación centrada en tu GPS actual.")
+                    }
+                }
             } else {
                 _uiState.update { it.copy(isLocatingGps = false) }
                 if (!silent) {
@@ -395,7 +557,11 @@ class GasoCuencaViewModel(
         }
     }
 
-    fun setCustomReferencePoint(latitude: Double, longitude: Double) {
+    fun setCustomReferencePoint(
+        latitude: Double,
+        longitude: Double,
+        fromMapCenter: Boolean = false
+    ) {
         _uiState.update { state ->
             recomputeDerivedState(
                 state.copy(
@@ -408,19 +574,26 @@ class GasoCuencaViewModel(
                 )
             )
         }
-        showSnackbar("Punto de referencia fijado en el mapa.")
+        showSnackbar(
+            if (fromMapCenter) {
+                "Radio de búsqueda centrado en esta zona del mapa."
+            } else {
+                "Punto de referencia fijado en el mapa."
+            }
+        )
     }
 
-    fun resetToCuencaCapital() {
+    fun resetToProvinceCapital() {
+        val province = _uiState.value.selectedProvince
         _uiState.update { state ->
             recomputeDerivedState(
                 state.copy(
-                    referenceLocation = ReferenceLocation.CuencaCapital,
+                    referenceLocation = ReferenceLocation.forProvinceCapital(province),
                     mapCenterTrigger = System.currentTimeMillis()
                 )
             )
         }
-        showSnackbar("Referencia restablecida a Cuenca capital.")
+        showSnackbar("Referencia restablecida a ${province.capitalLabel}.")
     }
 
     // --- Top 10 ---

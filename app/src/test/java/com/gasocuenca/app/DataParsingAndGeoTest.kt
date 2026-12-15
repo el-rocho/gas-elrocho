@@ -4,7 +4,10 @@ import com.gasocuenca.app.data.local.StationCacheManager
 import com.gasocuenca.app.data.remote.MitecoApiClient
 import com.gasocuenca.app.data.remote.MitecoStationParser
 import com.gasocuenca.app.domain.model.FuelType
+import com.gasocuenca.app.domain.model.LocationSource
 import com.gasocuenca.app.domain.model.RadiusFilter
+import com.gasocuenca.app.domain.model.ReferenceLocation
+import com.gasocuenca.app.domain.model.SpanishProvince
 import com.gasocuenca.app.domain.util.GeoUtils
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -124,12 +127,68 @@ class DataParsingAndGeoTest {
     }
 
     @Test
-    fun radiusFilters_matchCuencaCapitalPresets() {
+    fun radiusFilters_matchProvincePresets() {
         val labels = RadiusFilter.entries.map { it.label }
         val kms = RadiusFilter.entries.map { it.radiusKm }
 
-        assertEquals(listOf("5 km", "10 km", "15 km", "Todo Cuenca"), labels)
+        assertEquals(listOf("5 km", "10 km", "15 km", "Toda la provincia"), labels)
         assertEquals(listOf(5.0, 10.0, 15.0, null), kms)
+    }
+
+    @Test
+    fun spanishProvinces_coverAll52OfficialCodesAndSupportSearch() {
+        assertEquals(52, SpanishProvince.ALL.size)
+
+        val expectedCodes = (1..52).map { it.toString().padStart(2, '0') }.toSet()
+        val actualCodes = SpanishProvince.ALL.map { it.code }.toSet()
+        assertEquals(expectedCodes, actualCodes)
+
+        SpanishProvince.ALL.forEach { province ->
+            assertTrue("Invalid lat for ${province.name}", province.capitalLat in 27.0..45.0)
+            assertTrue("Invalid lon for ${province.name}", province.capitalLon in -19.0..5.0)
+        }
+
+        assertEquals(SpanishProvince.CUENCA, SpanishProvince.fromCode("16"))
+        assertEquals(SpanishProvince.CUENCA, SpanishProvince.fromCode(null))
+        assertEquals(SpanishProvince.CUENCA, SpanishProvince.fromCode("99"))
+        assertEquals("Madrid", SpanishProvince.fromCode("28").name)
+        assertEquals("01", SpanishProvince.fromCode("1").code)
+
+        assertTrue(SpanishProvince.fromCode("01").matchesQuery("alava"))
+        assertTrue(SpanishProvince.fromCode("01").matchesQuery("vitoria"))
+        assertTrue(SpanishProvince.fromCode("48").matchesQuery("bilbao"))
+        assertTrue(SpanishProvince.fromCode("07").matchesQuery("mallorca"))
+        assertTrue(SpanishProvince.fromCode("26").matchesQuery("logrono"))
+        assertTrue(SpanishProvince.fromCode("38").matchesQuery("tenerife"))
+        assertTrue(SpanishProvince.fromCode("15").matchesQuery("coruna"))
+        assertFalse(SpanishProvince.fromCode("16").matchesQuery("madrid"))
+
+        val madridRef = ReferenceLocation.forProvinceCapital(SpanishProvince.fromCode("28"))
+        assertEquals(LocationSource.PROVINCE_CAPITAL, madridRef.source)
+        assertEquals("Madrid capital", madridRef.label)
+        assertEquals(40.4168, madridRef.latitude, 0.001)
+    }
+
+    @Test
+    fun provinceEndpointsAndIsolatedCaches_workPerProvince() = runTest {
+        val madridEndpoints = MitecoApiClient.endpointsForProvince("28")
+        assertEquals(2, madridEndpoints.size)
+        assertTrue(madridEndpoints[0].endsWith("/FiltroProvincia/28"))
+        assertTrue(madridEndpoints[1].endsWith("/FiltroProvincia/28"))
+
+        val alavaEndpoints = MitecoApiClient.endpointsForProvince("1")
+        assertTrue(alavaEndpoints[0].endsWith("/FiltroProvincia/01"))
+
+        val cache = StationCacheManager(tempFolder.root)
+        val t0 = 1_700_000_000_000L
+        val cuencaKey = StationCacheManager.cacheKeyForProvince("16")
+        val madridKey = StationCacheManager.cacheKeyForProvince("28")
+
+        cache.save("""{"Fecha":"cuenca","ListaEESSPrecio":[]}""", cacheKey = cuencaKey, fetchedAtEpochMs = t0)
+        cache.save("""{"Fecha":"madrid","ListaEESSPrecio":[]}""", cacheKey = madridKey, fetchedAtEpochMs = t0)
+
+        assertTrue(cache.readIfValid(cacheKey = cuencaKey, nowEpochMs = t0 + 1_000L)!!.rawJson.contains("cuenca"))
+        assertTrue(cache.readIfValid(cacheKey = madridKey, nowEpochMs = t0 + 1_000L)!!.rawJson.contains("madrid"))
     }
 
     @Test

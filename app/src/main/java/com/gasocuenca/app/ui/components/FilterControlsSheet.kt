@@ -1,5 +1,6 @@
 package com.gasocuenca.app.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -9,29 +10,41 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.LocationCity
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -46,10 +59,13 @@ import androidx.compose.ui.unit.dp
 import com.gasocuenca.app.data.remote.MitecoApiClient
 import com.gasocuenca.app.domain.model.RadiusFilter
 import com.gasocuenca.app.domain.model.ReferenceLocation
+import com.gasocuenca.app.domain.model.SpanishProvince
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun FilterControlsSheet(
+    selectedProvince: SpanishProvince,
     selectedRadius: RadiusFilter,
     includeRestricted: Boolean,
     referenceLocation: ReferenceLocation,
@@ -57,15 +73,17 @@ fun FilterControlsSheet(
     customApiHeader: String,
     isRefreshingApi: Boolean,
     apiConfigError: String?,
+    onProvinceSelected: (SpanishProvince) -> Unit,
     onRadiusSelected: (RadiusFilter) -> Unit,
     onIncludeRestrictedChanged: (Boolean) -> Unit,
     onUseGpsClick: () -> Unit,
-    onResetCuencaClick: () -> Unit,
+    onResetProvinceCapitalClick: () -> Unit,
     onSaveCustomApi: (url: String, header: String) -> Unit,
     onResetCustomApi: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var showProvinceDialog by remember { mutableStateOf(false) }
     var apiSectionExpanded by remember(customApiUrl) { mutableStateOf(customApiUrl.isNotBlank()) }
     var apiUrlInput by remember(customApiUrl) { mutableStateOf(customApiUrl) }
     var apiHeaderInput by remember(customApiHeader) { mutableStateOf(customApiHeader) }
@@ -88,6 +106,80 @@ fun FilterControlsSheet(
                 text = "Filtros y configuración",
                 style = MaterialTheme.typography.titleLarge
             )
+
+            // Selector de provincia española
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Provincia (España)",
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showProvinceDialog = true },
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Public,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column {
+                                Text(
+                                    text = selectedProvince.name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "Capital: ${selectedProvince.capitalName} · Código ${selectedProvince.code}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.ExpandMore,
+                            contentDescription = "Cambiar provincia",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                Text(
+                    text = if (customApiUrl.isNotBlank()) {
+                        "Tienes una API personalizada activa; esta sustituye al endpoint oficial de la provincia."
+                    } else {
+                        "Al cambiar de provincia se cargan sus gasolineras y se centra el mapa en su capital. Luego podrás mover el radio a cualquier punto del mapa."
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            HorizontalDivider()
 
             // Radio de búsqueda
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -165,7 +257,7 @@ fun FilterControlsSheet(
                     style = MaterialTheme.typography.titleMedium
                 )
                 Text(
-                    text = "${referenceLocation.source.label} (${String.format(java.util.Locale("es", "ES"), "%.4f", referenceLocation.latitude)}, ${String.format(java.util.Locale("es", "ES"), "%.4f", referenceLocation.longitude)})",
+                    text = "${referenceLocation.label} (${String.format(Locale("es", "ES"), "%.4f", referenceLocation.latitude)}, ${String.format(Locale("es", "ES"), "%.4f", referenceLocation.longitude)})",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -186,11 +278,15 @@ fun FilterControlsSheet(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Usar mi GPS")
+                        Text(
+                            text = "Usar mi GPS",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                     OutlinedButton(
                         onClick = {
-                            onResetCuencaClick()
+                            onResetProvinceCapitalClick()
                             onDismiss()
                         },
                         modifier = Modifier.weight(1f)
@@ -201,11 +297,15 @@ fun FilterControlsSheet(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Cuenca capital")
+                        Text(
+                            text = selectedProvince.capitalName,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
                 Text(
-                    text = "Consejo: también puedes mantener pulsado cualquier punto del mapa para calcular distancias desde allí.",
+                    text = "Consejo: mantén pulsado cualquier punto del mapa o usa el botón de diana para centrar el radio donde lo necesites.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -243,7 +343,7 @@ fun FilterControlsSheet(
                                 text = if (customApiUrl.isNotBlank()) {
                                     "API personalizada activa"
                                 } else {
-                                    "Oficial MITECO · Provincia de Cuenca"
+                                    "Oficial MITECO · ${selectedProvince.name}"
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -262,7 +362,7 @@ fun FilterControlsSheet(
 
                 if (apiSectionExpanded) {
                     Text(
-                        text = "Si el Ministerio cambia de dominio o quieres consultar otra provincia (/FiltroProvincia/XX) o tu propia API JSON compatible, puedes configurarla aquí.",
+                        text = "Por defecto se consulta el endpoint oficial de la provincia seleccionada. Si el Ministerio cambia de dominio o quieres usar tu propia API JSON compatible, puedes configurarla aquí.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -273,7 +373,7 @@ fun FilterControlsSheet(
                         label = { Text("URL de la API (GET JSON)") },
                         placeholder = {
                             Text(
-                                text = MitecoApiClient.PRIMARY_CUENCA_ENDPOINT,
+                                text = MitecoApiClient.primaryEndpointForProvince(selectedProvince.code),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -334,4 +434,141 @@ fun FilterControlsSheet(
             Spacer(modifier = Modifier.height(4.dp))
         }
     }
+
+    if (showProvinceDialog) {
+        ProvincePickerDialog(
+            selectedProvince = selectedProvince,
+            onProvinceSelected = { province ->
+                showProvinceDialog = false
+                onProvinceSelected(province)
+                onDismiss()
+            },
+            onDismiss = { showProvinceDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun ProvincePickerDialog(
+    selectedProvince: SpanishProvince,
+    onProvinceSelected: (SpanishProvince) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    val filteredProvinces = remember(query) {
+        SpanishProvince.ALL.filter { it.matchesQuery(query) }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Selecciona una provincia") },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("Buscar provincia o capital…") },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null
+                        )
+                    },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            IconButton(onClick = { query = "" }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Limpiar búsqueda"
+                                )
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (filteredProvinces.isEmpty()) {
+                    Text(
+                        text = "No se encontró ninguna provincia para \"$query\".",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 12.dp)
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 360.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        items(
+                            items = filteredProvinces,
+                            key = { it.code }
+                        ) { province ->
+                            val isSelected = province.code == selectedProvince.code
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onProvinceSelected(province) },
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                                } else {
+                                    MaterialTheme.colorScheme.surface
+                                }
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = province.name,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = if (province.capitalName.equals(province.name, ignoreCase = true)) {
+                                                "Código ${province.code}"
+                                            } else {
+                                                "Capital: ${province.capitalName} · Código ${province.code}"
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    if (isSelected) {
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = "Seleccionada",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cerrar")
+            }
+        }
+    )
 }

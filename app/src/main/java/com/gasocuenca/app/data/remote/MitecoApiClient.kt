@@ -1,5 +1,6 @@
 package com.gasocuenca.app.data.remote
 
+import com.gasocuenca.app.domain.model.SpanishProvince
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -11,9 +12,10 @@ import java.util.concurrent.TimeUnit
 
 class MitecoApiClient(
     private val client: OkHttpClient = defaultOkHttpClient(),
-    private val endpoints: List<String> = DEFAULT_CUENCA_ENDPOINTS
+    private val overrideEndpoints: List<String>? = null
 ) {
-    suspend fun fetchCuencaStationsRawJson(
+    suspend fun fetchStationsRawJson(
+        provinceCode: String = SpanishProvince.DEFAULT.code,
         customEndpointUrl: String = "",
         customHeader: String = ""
     ): String = withContext(Dispatchers.IO) {
@@ -25,7 +27,7 @@ class MitecoApiClient(
             }
             listOf(trimmedCustomUrl)
         } else {
-            endpoints
+            overrideEndpoints ?: endpointsForProvince(provinceCode)
         }
 
         val optionalHeader = if (isCustom) parseOptionalHeader(customHeader) else null
@@ -38,7 +40,7 @@ class MitecoApiClient(
                 .header("Accept-Language", "es-ES,es;q=0.9")
                 .header(
                     "User-Agent",
-                    "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) GasoCuenca/1.0"
+                    "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) GasoCuenca/1.1"
                 )
                 .get()
 
@@ -84,15 +86,35 @@ class MitecoApiClient(
     }
 
     companion object {
+        const val PRIMARY_PROVINCE_BASE_URL =
+            "https://energia.serviciosmin.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/FiltroProvincia/"
+
+        const val FALLBACK_PROVINCE_BASE_URL =
+            "https://sedeaplicaciones.minetur.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/FiltroProvincia/"
+
         const val PRIMARY_CUENCA_ENDPOINT =
-            "https://energia.serviciosmin.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/FiltroProvincia/16"
+            "${PRIMARY_PROVINCE_BASE_URL}16"
 
         const val FALLBACK_CUENCA_ENDPOINT =
-            "https://sedeaplicaciones.minetur.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/FiltroProvincia/16"
+            "${FALLBACK_PROVINCE_BASE_URL}16"
 
         val DEFAULT_CUENCA_ENDPOINTS = listOf(
             PRIMARY_CUENCA_ENDPOINT,
             FALLBACK_CUENCA_ENDPOINT
+        )
+
+        fun normalizeProvinceCode(provinceCode: String): String =
+            SpanishProvince.fromCode(provinceCode).code
+
+        fun primaryEndpointForProvince(provinceCode: String): String =
+            "$PRIMARY_PROVINCE_BASE_URL${normalizeProvinceCode(provinceCode)}"
+
+        fun fallbackEndpointForProvince(provinceCode: String): String =
+            "$FALLBACK_PROVINCE_BASE_URL${normalizeProvinceCode(provinceCode)}"
+
+        fun endpointsForProvince(provinceCode: String): List<String> = listOf(
+            primaryEndpointForProvince(provinceCode),
+            fallbackEndpointForProvince(provinceCode)
         )
 
         fun isValidEndpointUrl(rawUrl: String): Boolean {

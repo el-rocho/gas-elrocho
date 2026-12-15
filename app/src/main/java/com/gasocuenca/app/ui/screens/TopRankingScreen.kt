@@ -69,7 +69,7 @@ fun TopRankingScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 6.dp),
-            placeholder = { Text("Buscar por localidad o rótulo (ej. Tarancón, Repsol)") },
+            placeholder = { Text("Buscar por localidad, municipio o rótulo (ej. Repsol)") },
             leadingIcon = {
                 Icon(
                     imageVector = Icons.Rounded.Search,

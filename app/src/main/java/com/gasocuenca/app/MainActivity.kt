@@ -61,6 +61,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -183,9 +184,11 @@ private fun GasoCuencaRoot(
                                 style = MaterialTheme.typography.titleLarge
                             )
                             Text(
-                                text = "${uiState.referenceLocation.source.label} · ${uiState.selectedRadius.label}",
+                                text = uiState.locationSummaryLabel,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -318,7 +321,7 @@ private fun GasoCuencaRoot(
                             CircularProgressIndicator()
                             Spacer(modifier = Modifier.height(12.dp))
                             Text(
-                                text = "Cargando precios de Cuenca…",
+                                text = "Cargando precios de ${uiState.selectedProvince.name}…",
                                 style = MaterialTheme.typography.bodyLarge
                             )
                         }
@@ -356,12 +359,26 @@ private fun GasoCuencaRoot(
                             MainTab.MAP -> MapScreen(
                                 stations = uiState.stationsInRadius,
                                 referenceLocation = uiState.referenceLocation,
+                                locationSummaryLabel = uiState.locationSummaryLabel,
                                 selectedRadius = uiState.selectedRadius,
                                 includeRestricted = uiState.includeRestricted,
                                 isLocatingGps = uiState.isLocatingGps,
                                 mapCenterTrigger = uiState.mapCenterTrigger,
                                 onStationClick = viewModel::selectStation,
-                                onLongPressMap = viewModel::setCustomReferencePoint,
+                                onLongPressMap = { lat, lon ->
+                                    viewModel.setCustomReferencePoint(
+                                        latitude = lat,
+                                        longitude = lon,
+                                        fromMapCenter = false
+                                    )
+                                },
+                                onCenterRadiusAtMapCenter = { lat, lon ->
+                                    viewModel.setCustomReferencePoint(
+                                        latitude = lat,
+                                        longitude = lon,
+                                        fromMapCenter = true
+                                    )
+                                },
                                 onGpsButtonClick = requestOrRefreshGps,
                                 onOpenFiltersClick = { viewModel.setFiltersSheetVisible(true) }
                             )
@@ -412,9 +429,10 @@ private fun GasoCuencaRoot(
         )
     }
 
-    // Bottom Sheet de filtros y configuración (radio, restringidas R, punto de referencia y API)
+    // Bottom Sheet de filtros y configuración (provincia, radio, restringidas R, punto de referencia y API)
     if (uiState.showFiltersSheet) {
         FilterControlsSheet(
+            selectedProvince = uiState.selectedProvince,
             selectedRadius = uiState.selectedRadius,
             includeRestricted = uiState.includeRestricted,
             referenceLocation = uiState.referenceLocation,
@@ -422,10 +440,11 @@ private fun GasoCuencaRoot(
             customApiHeader = uiState.customApiHeader,
             isRefreshingApi = uiState.isRefreshing,
             apiConfigError = uiState.apiConfigError,
+            onProvinceSelected = viewModel::selectProvince,
             onRadiusSelected = viewModel::selectRadius,
             onIncludeRestrictedChanged = viewModel::setIncludeRestricted,
             onUseGpsClick = requestOrRefreshGps,
-            onResetCuencaClick = viewModel::resetToCuencaCapital,
+            onResetProvinceCapitalClick = viewModel::resetToProvinceCapital,
             onSaveCustomApi = viewModel::saveCustomApiConfig,
             onResetCustomApi = viewModel::resetCustomApiConfig,
             onDismiss = { viewModel.setFiltersSheetVisible(false) }
