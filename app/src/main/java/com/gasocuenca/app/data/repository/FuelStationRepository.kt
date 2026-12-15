@@ -25,7 +25,10 @@ class FuelStationRepository(
      */
     suspend fun loadStations(
         forceRefresh: Boolean = false,
-        nowEpochMs: Long = System.currentTimeMillis()
+        nowEpochMs: Long = System.currentTimeMillis(),
+        customEndpointUrl: String = "",
+        customHeader: String = "",
+        allowStaleFallback: Boolean = true
     ): StationsLoadResult {
         if (!forceRefresh) {
             val validCache = cacheManager.readIfValid(nowEpochMs)
@@ -42,8 +45,16 @@ class FuelStationRepository(
         }
 
         return try {
-            val rawJson = apiClient.fetchCuencaStationsRawJson()
+            val rawJson = apiClient.fetchCuencaStationsRawJson(
+                customEndpointUrl = customEndpointUrl,
+                customHeader = customHeader
+            )
             val (fecha, stations) = MitecoStationParser.parseResponse(rawJson)
+            if (customEndpointUrl.isNotBlank() && stations.isEmpty()) {
+                throw java.io.IOException(
+                    "La API respondió pero no devolvió gasolineras con coordenadas y precios válidos."
+                )
+            }
             cacheManager.save(rawJson = rawJson, fetchedAtEpochMs = nowEpochMs)
             StationsLoadResult(
                 stations = stations,
@@ -53,19 +64,20 @@ class FuelStationRepository(
                 fetchedAtEpochMs = nowEpochMs
             )
         } catch (networkError: Exception) {
-            val staleCache = cacheManager.readAny()
-            if (staleCache != null) {
-                val (fecha, stations) = MitecoStationParser.parseResponse(staleCache.rawJson)
-                StationsLoadResult(
-                    stations = stations,
-                    apiDate = fecha,
-                    loadedFromCache = true,
-                    isStaleFallback = true,
-                    fetchedAtEpochMs = staleCache.fetchedAtEpochMs
-                )
-            } else {
-                throw networkError
+            if (allowStaleFallback) {
+                val staleCache = cacheManager.readAny()
+                if (staleCache != null) {
+                    val (fecha, stations) = MitecoStationParser.parseResponse(staleCache.rawJson)
+                    return StationsLoadResult(
+                        stations = stations,
+                        apiDate = fecha,
+                        loadedFromCache = true,
+                        isStaleFallback = true,
+                        fetchedAtEpochMs = staleCache.fetchedAtEpochMs
+                    )
+                }
             }
+            throw networkError
         }
     }
 }

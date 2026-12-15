@@ -25,9 +25,12 @@ data class UserPreferences(
     val favoriteStationIds: Set<String> = emptySet(),
     val calculatorSettings: CalculatorSettings = CalculatorSettings(),
     val selectedFuel: FuelType = FuelType.GASOLINA_95_E5,
-    val selectedRadius: RadiusFilter = RadiusFilter.KM_25,
+    val selectedRadius: RadiusFilter = RadiusFilter.KM_10,
     val includeRestricted: Boolean = false,
-    val lastManualRefreshEpochMs: Long = 0L
+    val lastManualRefreshEpochMs: Long = 0L,
+    val darkModeOverride: Boolean? = null,
+    val customApiUrl: String = "",
+    val customApiHeader: String = ""
 )
 
 class UserPreferencesStore(private val context: Context) {
@@ -41,6 +44,9 @@ class UserPreferencesStore(private val context: Context) {
         val SELECTED_RADIUS = stringPreferencesKey("selected_radius")
         val INCLUDE_RESTRICTED = booleanPreferencesKey("include_restricted")
         val LAST_MANUAL_REFRESH = longPreferencesKey("last_manual_refresh_epoch_ms")
+        val DARK_MODE = booleanPreferencesKey("dark_mode_enabled")
+        val CUSTOM_API_URL = stringPreferencesKey("custom_api_url")
+        val CUSTOM_API_HEADER = stringPreferencesKey("custom_api_header")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.gasoCuencaDataStore.data.map { prefs ->
@@ -48,9 +54,13 @@ class UserPreferencesStore(private val context: Context) {
             ?.let { name -> runCatching { FuelType.valueOf(name) }.getOrNull() }
             ?: FuelType.GASOLINA_95_E5
 
-        val radius = prefs[Keys.SELECTED_RADIUS]
-            ?.let { name -> runCatching { RadiusFilter.valueOf(name) }.getOrNull() }
-            ?: RadiusFilter.KM_25
+        val radius = prefs[Keys.SELECTED_RADIUS]?.let { name ->
+            when (name) {
+                "KM_25" -> RadiusFilter.KM_15
+                "KM_50" -> RadiusFilter.ALL_PROVINCE
+                else -> runCatching { RadiusFilter.valueOf(name) }.getOrNull()
+            }
+        } ?: RadiusFilter.KM_10
 
         val tripMode = prefs[Keys.TRIP_MODE]
             ?.let { name -> runCatching { TripMode.valueOf(name) }.getOrNull() }
@@ -66,7 +76,10 @@ class UserPreferencesStore(private val context: Context) {
             selectedFuel = fuel,
             selectedRadius = radius,
             includeRestricted = prefs[Keys.INCLUDE_RESTRICTED] ?: false,
-            lastManualRefreshEpochMs = prefs[Keys.LAST_MANUAL_REFRESH] ?: 0L
+            lastManualRefreshEpochMs = prefs[Keys.LAST_MANUAL_REFRESH] ?: 0L,
+            darkModeOverride = prefs[Keys.DARK_MODE],
+            customApiUrl = prefs[Keys.CUSTOM_API_URL].orEmpty().trim(),
+            customApiHeader = prefs[Keys.CUSTOM_API_HEADER].orEmpty().trim()
         )
     }
 
@@ -86,6 +99,24 @@ class UserPreferencesStore(private val context: Context) {
             prefs[Keys.CONSUMPTION] = settings.consumptionLPer100Km
             prefs[Keys.LITERS] = settings.litersToRefuel
             prefs[Keys.TRIP_MODE] = settings.tripMode.name
+        }
+    }
+
+    suspend fun updateConsumption(consumptionLPer100Km: Double) {
+        context.gasoCuencaDataStore.edit { prefs ->
+            prefs[Keys.CONSUMPTION] = consumptionLPer100Km
+        }
+    }
+
+    suspend fun updateLitersToRefuel(litersToRefuel: Double) {
+        context.gasoCuencaDataStore.edit { prefs ->
+            prefs[Keys.LITERS] = litersToRefuel
+        }
+    }
+
+    suspend fun updateTripMode(tripMode: TripMode) {
+        context.gasoCuencaDataStore.edit { prefs ->
+            prefs[Keys.TRIP_MODE] = tripMode.name
         }
     }
 
@@ -110,6 +141,30 @@ class UserPreferencesStore(private val context: Context) {
     suspend fun updateLastManualRefresh(epochMs: Long) {
         context.gasoCuencaDataStore.edit { prefs ->
             prefs[Keys.LAST_MANUAL_REFRESH] = epochMs
+        }
+    }
+
+    suspend fun updateDarkMode(enabled: Boolean) {
+        context.gasoCuencaDataStore.edit { prefs ->
+            prefs[Keys.DARK_MODE] = enabled
+        }
+    }
+
+    suspend fun updateCustomApi(url: String, header: String) {
+        val cleanUrl = url.trim()
+        val cleanHeader = header.trim()
+        context.gasoCuencaDataStore.edit { prefs ->
+            if (cleanUrl.isBlank()) {
+                prefs.remove(Keys.CUSTOM_API_URL)
+                prefs.remove(Keys.CUSTOM_API_HEADER)
+            } else {
+                prefs[Keys.CUSTOM_API_URL] = cleanUrl
+                if (cleanHeader.isBlank()) {
+                    prefs.remove(Keys.CUSTOM_API_HEADER)
+                } else {
+                    prefs[Keys.CUSTOM_API_HEADER] = cleanHeader
+                }
+            }
         }
     }
 }

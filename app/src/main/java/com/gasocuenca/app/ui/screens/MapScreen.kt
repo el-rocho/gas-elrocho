@@ -8,6 +8,9 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
+import android.view.ViewGroup
+import android.view.ViewOutlineProvider
+import android.widget.FrameLayout
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,11 +36,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -82,9 +87,18 @@ fun MapScreen(
     val currentOnLongPressMap by rememberUpdatedState(onLongPressMap)
 
     var lastAppliedCenterTrigger by remember { mutableLongStateOf(mapCenterTrigger) }
+    var lastAppliedRadius by remember { mutableStateOf(selectedRadius) }
 
     val mapView = remember {
         MapView(context).apply {
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            clipChildren = true
+            clipToPadding = true
+            clipToOutline = true
+            outlineProvider = ViewOutlineProvider.BOUNDS
             setTileSource(TileSourceFactory.MAPNIK)
             setMultiTouchControls(true)
             zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
@@ -108,23 +122,54 @@ fun MapScreen(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
+            (mapView.parent as? ViewGroup)?.removeView(mapView)
             mapView.onDetach()
         }
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .clipToBounds()
+    ) {
         AndroidView(
-            factory = { mapView },
-            modifier = Modifier.fillMaxSize(),
-            update = { view ->
+            factory = { ctx ->
+                (mapView.parent as? ViewGroup)?.removeView(mapView)
+                FrameLayout(ctx).apply {
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                    clipChildren = true
+                    clipToPadding = true
+                    clipToOutline = true
+                    outlineProvider = ViewOutlineProvider.BOUNDS
+                    addView(
+                        mapView,
+                        FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                    )
+                }
+            },
+            modifier = Modifier
+                .fillMaxSize()
+                .clipToBounds(),
+            update = { _ ->
+                val view = mapView
                 if (mapCenterTrigger != lastAppliedCenterTrigger) {
                     lastAppliedCenterTrigger = mapCenterTrigger
+                    lastAppliedRadius = selectedRadius
                     val targetPoint = GeoPoint(
                         referenceLocation.latitude,
                         referenceLocation.longitude
                     )
                     view.controller.setZoom(zoomForRadius(selectedRadius))
                     view.controller.animateTo(targetPoint)
+                } else if (selectedRadius != lastAppliedRadius) {
+                    lastAppliedRadius = selectedRadius
+                    view.controller.setZoom(zoomForRadius(selectedRadius))
                 }
 
                 view.overlays.clear()
@@ -295,9 +340,8 @@ fun MapScreen(
 
 private fun zoomForRadius(radius: RadiusFilter): Double = when (radius) {
     RadiusFilter.KM_5 -> 13.5
-    RadiusFilter.KM_15 -> 12.2
-    RadiusFilter.KM_25 -> 11.4
-    RadiusFilter.KM_50 -> 10.3
+    RadiusFilter.KM_10 -> 12.6
+    RadiusFilter.KM_15 -> 12.0
     RadiusFilter.ALL_PROVINCE -> 9.4
 }
 

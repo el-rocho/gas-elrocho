@@ -1,7 +1,6 @@
 package com.gasocuenca.app.ui.screens
 
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -59,6 +58,7 @@ import com.gasocuenca.app.ui.components.formatDistanceKm
 import com.gasocuenca.app.ui.components.formatEuros
 import com.gasocuenca.app.ui.components.formatFuelPrice
 import com.gasocuenca.app.ui.components.formatLiters
+import com.gasocuenca.app.ui.theme.LocalIsDarkTheme
 import com.gasocuenca.app.ui.theme.PriceCheapGreen
 import com.gasocuenca.app.ui.theme.PriceExpensiveRed
 import com.gasocuenca.app.ui.theme.SavingsNegativeBgDark
@@ -253,10 +253,12 @@ fun CalculatorScreen(
 
                 // Presets rápidos de litros
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf(25.0, 40.0, 50.0, 65.0).forEach { preset ->
+                    listOf(25.0, 40.0, 50.0, 65.0, 80.0).forEach { preset ->
                         FilterChip(
                             selected = kotlin.math.abs(settings.litersToRefuel - preset) < 0.5,
                             onClick = { onLitersChange(preset) },
@@ -333,7 +335,7 @@ private fun SavingsResultCard(
     result: SavingsComparisonResult,
     settings: CalculatorSettings
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = LocalIsDarkTheme.current
     val worthIt = result.isWorthIt
     val bgColor = when {
         worthIt && isDark -> SavingsPositiveBgDark

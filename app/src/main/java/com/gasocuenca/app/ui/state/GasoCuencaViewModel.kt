@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -52,8 +53,12 @@ data class GasoCuencaUiState(
     val apiDate: String = "",
     val loadedFromCache: Boolean = false,
     val selectedFuel: FuelType = FuelType.GASOLINA_95_E5,
-    val selectedRadius: RadiusFilter = RadiusFilter.KM_25,
+    val selectedRadius: RadiusFilter = RadiusFilter.KM_10,
     val includeRestricted: Boolean = false,
+    val darkModeOverride: Boolean? = null,
+    val customApiUrl: String = "",
+    val customApiHeader: String = "",
+    val apiConfigError: String? = null,
     val referenceLocation: ReferenceLocation = ReferenceLocation.CuencaCapital,
     val hasLocationPermission: Boolean = false,
     val isLocatingGps: Boolean = false,
@@ -83,6 +88,9 @@ data class GasoCuencaUiState(
 
     val displayedRankingStations: List<StationWithMetrics>
         get() = if (showAllRanking) filteredRankingStations else filteredRankingStations.take(10)
+
+    val isCustomApiActive: Boolean
+        get() = customApiUrl.isNotBlank()
 }
 
 class GasoCuencaViewModel(
@@ -116,6 +124,9 @@ class GasoCuencaViewModel(
                             selectedFuel = prefs.selectedFuel,
                             selectedRadius = prefs.selectedRadius,
                             includeRestricted = prefs.includeRestricted,
+                            darkModeOverride = prefs.darkModeOverride,
+                            customApiUrl = prefs.customApiUrl,
+                            customApiHeader = prefs.customApiHeader,
                             calculatorSettings = prefs.calculatorSettings
                         )
                     )
@@ -127,8 +138,14 @@ class GasoCuencaViewModel(
     private fun loadInitialData() {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            val initialPrefs = preferencesStore.preferencesFlow.first()
+            latestPrefs = initialPrefs
             runCatching {
-                repository.loadStations(forceRefresh = false)
+                repository.loadStations(
+                    forceRefresh = false,
+                    customEndpointUrl = initialPrefs.customApiUrl,
+                    customHeader = initialPrefs.customApiHeader
+                )
             }.onSuccess { result ->
                 allRawStations = result.stations
                 _uiState.update { state ->
@@ -173,8 +190,15 @@ class GasoCuencaViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isRefreshing = true, errorMessage = null) }
             val now = System.currentTimeMillis()
+            val customUrl = latestPrefs.customApiUrl
+            val customHeader = latestPrefs.customApiHeader
             runCatching {
-                repository.loadStations(forceRefresh = true, nowEpochMs = now)
+                repository.loadStations(
+                    forceRefresh = true,
+                    nowEpochMs = now,
+                    customEndpointUrl = customUrl,
+                    customHeader = customHeader
+                )
             }.onSuccess { result ->
                 allRawStations = result.stations
                 preferencesStore.updateLastManualRefresh(now)
@@ -194,10 +218,13 @@ class GasoCuencaViewModel(
                     )
                 }
                 showSnackbar(
-                    if (result.isStaleFallback) {
-                        "No se pudo conectar. Se mantienen los datos guardados."
-                    } else {
-                        "Precios actualizados desde el Ministerio."
+                    when {
+                        result.isStaleFallback ->
+                            "No se pudo conectar. Se mantienen los datos guardados."
+                        customUrl.isNotBlank() ->
+                            "Precios actualizados desde la API personalizada."
+                        else ->
+                            "Precios actualizados desde el Ministerio."
                     }
                 )
             }.onFailure { error ->
@@ -243,8 +270,85 @@ class GasoCuencaViewModel(
         }
     }
 
+    fun setDarkMode(enabled: Boolean) {
+        _uiState.update { it.copy(darkModeOverride = enabled) }
+        viewModelScope.launch {
+            preferencesStore.updateDarkMode(enabled)
+        }
+    }
+
+    fun saveCustomApiConfig(url: String, header: String) {
+        val cleanUrl = url.trim()
+        val cleanHeader = header.trim()
+        if (cleanUrl.isNotEmpty() && !MitecoApiClient.isValidEndpointUrl(cleanUrl)) {
+            _uiState.update {
+                it.copy(apiConfigError = "URL no válida. Debe empezar por https:// o http://")
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isRefreshing = true,
+                    errorMessage = null,
+                    apiConfigError = null
+                )
+            }
+            preferencesStore.updateCustomApi(cleanUrl, cleanHeader)
+            val now = System.currentTimeMillis()
+            runCatching {
+                repository.loadStations(
+                    forceRefresh = true,
+                    nowEpochMs = now,
+                    customEndpointUrl = cleanUrl,
+                    customHeader = cleanHeader,
+                    allowStaleFallback = false
+                )
+            }.onSuccess { result ->
+                allRawStations = result.stations
+                _uiState.update { state ->
+                    recomputeDerivedState(
+                        state.copy(
+                            isLoading = false,
+                            isRefreshing = false,
+                            apiDate = result.apiDate,
+                            loadedFromCache = false,
+                            warningBanner = null,
+                            apiConfigError = null,
+                            showFiltersSheet = false
+                        )
+                    )
+                }
+                showSnackbar(
+                    if (cleanUrl.isEmpty()) {
+                        "Restaurada la API oficial del Ministerio (${result.stations.size} EESS)."
+                    } else {
+                        "API personalizada guardada y verificada (${result.stations.size} EESS)."
+                    }
+                )
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        isRefreshing = false,
+                        apiConfigError = error.message ?: "No se pudo conectar con la API indicada."
+                    )
+                }
+            }
+        }
+    }
+
+    fun resetCustomApiConfig() {
+        saveCustomApiConfig(url = "", header = "")
+    }
+
     fun setFiltersSheetVisible(visible: Boolean) {
-        _uiState.update { it.copy(showFiltersSheet = visible) }
+        _uiState.update {
+            it.copy(
+                showFiltersSheet = visible,
+                apiConfigError = if (visible) it.apiConfigError else null
+            )
+        }
     }
 
     fun selectStation(stationId: String?) {
@@ -370,26 +474,20 @@ class GasoCuencaViewModel(
     fun updateConsumption(consumptionLPer100: Double) {
         val clamped = consumptionLPer100.coerceIn(1.0, 30.0)
         viewModelScope.launch {
-            preferencesStore.updateCalculatorSettings(
-                latestPrefs.calculatorSettings.copy(consumptionLPer100Km = clamped)
-            )
+            preferencesStore.updateConsumption(clamped)
         }
     }
 
     fun updateLitersToRefuel(liters: Double) {
         val clamped = liters.coerceIn(5.0, 200.0)
         viewModelScope.launch {
-            preferencesStore.updateCalculatorSettings(
-                latestPrefs.calculatorSettings.copy(litersToRefuel = clamped)
-            )
+            preferencesStore.updateLitersToRefuel(clamped)
         }
     }
 
     fun updateTripMode(tripMode: TripMode) {
         viewModelScope.launch {
-            preferencesStore.updateCalculatorSettings(
-                latestPrefs.calculatorSettings.copy(tripMode = tripMode)
-            )
+            preferencesStore.updateTripMode(tripMode)
         }
     }
 

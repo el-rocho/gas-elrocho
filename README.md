@@ -4,7 +4,7 @@ Aplicación nativa Android en **Kotlin + Jetpack Compose (Material 3)** para con
 
 ## Funcionalidades principales
 
-- **Datos oficiales del Ministerio (MITECO) sin backend intermedio:** consulta directa al endpoint público de la provincia de Cuenca (`FiltroProvincia/16`) usando `OkHttp` + `Kotlinx Serialization` + Coroutines.
+- **Datos oficiales del Ministerio (MITECO) sin backend intermedio (con API personalizable):** consulta directa al endpoint público de la provincia de Cuenca (`FiltroProvincia/16`) usando `OkHttp` + `Kotlinx Serialization` + Coroutines. Desde **Filtros y configuración → Fuente de datos (API)** se puede modificar la URL (por si cambia el dominio del Ministerio o para consultar otra provincia/API JSON compatible) y añadir opcionalmente una API Key o cabecera HTTP.
 - **Caché local inteligente (30 min):** guarda el JSON descargado en `cacheDir`. Si es válido carga al instante desde disco; si falla la red, hace fallback a la última caché disponible. Incluye botón **"Actualizar ahora"** con *cooldown* de 2 minutos y fecha oficial exacta (`Fecha`) del JSON.
 - **Limpieza y filtrado real:**
   - Conversión robusta de decimales españoles con coma (`"1,549"`, `"-2,137400"`) a `Double`.
@@ -14,7 +14,7 @@ Aplicación nativa Android en **Kotlin + Jetpack Compose (Material 3)** para con
   - Sin Google Maps SDK ni API Keys, configurado con `User-Agent` propio y caché de tiles en `cacheDir`.
   - Centro inicial en **Cuenca capital (`40.0704, -2.1374`)**.
   - GPS opcional con `LocationManager` nativo (sin dependencia de Google Play Services) y **pulsación prolongada en el mapa** para fijar cualquier otro punto de referencia.
-  - Radio configurable (`5 km`, `15 km`, `25 km` por defecto, `50 km`, `Toda Cuenca`), marcadores coloreados por percentil de precio (verde / ámbar / rojo) con etiqueta de precio y barra resumen (mínimo, medio y máximo).
+  - Radio configurable (`5 km`, `10 km` por defecto, `15 km`, `Todo Cuenca`), marcadores coloreados por percentil de precio (verde / ámbar / rojo) con etiqueta de precio y barra resumen (mínimo, medio y máximo).
 - **Combustibles y ficha de estación:**
   - Selector rápido: **Gasolina 95 E5**, **Gasolina 98 E5**, **Gasóleo A (Diésel)** y **Gasóleo Premium**.
   - Ficha en *Bottom Sheet* con todos los precios de la estación, horario destacando **24H**, favoritos persistidos en `DataStore` y botón **"Cómo llegar"** mediante `Intent` nativo (`geo:lat,lon?q=lat,lon(Rotulo)`).
@@ -22,7 +22,7 @@ Aplicación nativa Android en **Kotlin + Jetpack Compose (Material 3)** para con
   - Ranking ordenable por precio o distancia, buscador por localidad/rótulo y filtro de favoritas.
   - Comparador de gasolinera cercana/favorita frente a una más barata con consumo (`L/100 km`), litros a repostar y modo **Ida y vuelta (×2)** o **Solo desvío / de paso (×1)** persistidos en `DataStore`.
   - Aplica un **factor corrector ×1,25** sobre la distancia Haversine en línea recta para aproximar los km reales por carretera, mostrando coste del trayecto, ahorro bruto y **ahorro neto final en euros** (verde si compensa, rojo si pierdes dinero).
-- **Tema oscuro automático** según el sistema y permisos mínimos (`INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_COARSE_LOCATION`, `ACCESS_FINE_LOCATION`).
+- **Tema día / noche con selector rápido:** switch en la barra superior junto al botón de configuración (persistido en `DataStore`, siguiendo al sistema por defecto) y permisos mínimos (`INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_COARSE_LOCATION`, `ACCESS_FINE_LOCATION`).
 
 ---
 

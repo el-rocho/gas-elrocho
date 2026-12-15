@@ -5,8 +5,7 @@ enum class RadiusFilter(
     val radiusKm: Double?
 ) {
     KM_5("5 km", 5.0),
+    KM_10("10 km", 10.0),
     KM_15("15 km", 15.0),
-    KM_25("25 km", 25.0),
-    KM_50("50 km", 50.0),
-    ALL_PROVINCE("Toda Cuenca", null)
+    ALL_PROVINCE("Todo Cuenca", null)
 }

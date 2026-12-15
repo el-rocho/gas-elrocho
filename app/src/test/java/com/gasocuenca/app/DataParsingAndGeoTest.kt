@@ -1,8 +1,10 @@
 package com.gasocuenca.app
 
 import com.gasocuenca.app.data.local.StationCacheManager
+import com.gasocuenca.app.data.remote.MitecoApiClient
 import com.gasocuenca.app.data.remote.MitecoStationParser
 import com.gasocuenca.app.domain.model.FuelType
+import com.gasocuenca.app.domain.model.RadiusFilter
 import com.gasocuenca.app.domain.util.GeoUtils
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -119,5 +121,67 @@ class DataParsingAndGeoTest {
         val expired = cache.readIfValid(nowEpochMs = t0 + 31L * 60L * 1000L)
         assertNull(expired)
         assertNotNull(cache.readAny())
+    }
+
+    @Test
+    fun radiusFilters_matchCuencaCapitalPresets() {
+        val labels = RadiusFilter.entries.map { it.label }
+        val kms = RadiusFilter.entries.map { it.radiusKm }
+
+        assertEquals(listOf("5 km", "10 km", "15 km", "Todo Cuenca"), labels)
+        assertEquals(listOf(5.0, 10.0, 15.0, null), kms)
+    }
+
+    @Test
+    fun customApiValidationAndHeaderParsing_workAsExpected() {
+        assertTrue(MitecoApiClient.isValidEndpointUrl(MitecoApiClient.PRIMARY_CUENCA_ENDPOINT))
+        assertTrue(MitecoApiClient.isValidEndpointUrl("http://192.168.1.10:8080/api/stations"))
+        assertFalse(MitecoApiClient.isValidEndpointUrl("ftp://example.com/data.json"))
+        assertFalse(MitecoApiClient.isValidEndpointUrl("not-a-url"))
+
+        assertNull(MitecoApiClient.parseOptionalHeader("   "))
+        assertEquals(
+            "X-API-Key" to "secret123",
+            MitecoApiClient.parseOptionalHeader("X-API-Key: secret123")
+        )
+        assertEquals(
+            "Authorization" to "Bearer my-token",
+            MitecoApiClient.parseOptionalHeader("my-token")
+        )
+    }
+
+    @Test
+    fun parseResponse_supportsGenericAlternativeApiJson() {
+        val genericJson = """
+            {
+              "updatedAt": "2026-12-15 11:00",
+              "stations": [
+                {
+                  "id": "alt-1",
+                  "name": "LOW COST CUENCA",
+                  "address": "Polígono SEPES",
+                  "city": "Cuenca",
+                  "lat": 40.0612,
+                  "lng": -2.1489,
+                  "hours": "24H",
+                  "prices": {
+                    "gasolina95": 1.449,
+                    "diesel": "1,359"
+                  }
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val (date, stations) = MitecoStationParser.parseResponse(genericJson)
+
+        assertEquals("2026-12-15 11:00", date)
+        assertEquals(1, stations.size)
+        val station = stations.first()
+        assertEquals("alt-1", station.id)
+        assertEquals("LOW COST CUENCA", station.brand)
+        assertTrue(station.is24Hours)
+        assertEquals(1.449, station.priceFor(FuelType.GASOLINA_95_E5)!!, 0.0001)
+        assertEquals(1.359, station.priceFor(FuelType.GASOLEO_A)!!, 0.0001)
     }
 }

@@ -1,12 +1,16 @@
 package com.gasocuenca.app
 
 import android.Manifest
+import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,7 +25,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Calculate
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.FormatListNumbered
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.LocalGasStation
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.Tune
@@ -38,6 +44,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -49,9 +57,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gasocuenca.app.ui.components.FilterControlsSheet
@@ -61,6 +72,7 @@ import com.gasocuenca.app.ui.components.StationDetailSheet
 import com.gasocuenca.app.ui.screens.CalculatorScreen
 import com.gasocuenca.app.ui.screens.MapScreen
 import com.gasocuenca.app.ui.screens.TopRankingScreen
+import com.gasocuenca.app.ui.state.GasoCuencaUiState
 import com.gasocuenca.app.ui.state.GasoCuencaViewModel
 import com.gasocuenca.app.ui.state.MainTab
 import com.gasocuenca.app.ui.theme.GasoCuencaTheme
@@ -72,11 +84,33 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         setContent {
-            GasoCuencaTheme {
-                val viewModel: GasoCuencaViewModel = viewModel(
-                    factory = GasoCuencaViewModel.factory(application)
+            val viewModel: GasoCuencaViewModel = viewModel(
+                factory = GasoCuencaViewModel.factory(application)
+            )
+            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            val darkTheme = uiState.darkModeOverride ?: isSystemInDarkTheme()
+
+            LaunchedEffect(darkTheme) {
+                enableEdgeToEdge(
+                    statusBarStyle = if (darkTheme) {
+                        SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                    },
+                    navigationBarStyle = if (darkTheme) {
+                        SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                    }
                 )
-                GasoCuencaRoot(viewModel = viewModel)
+            }
+
+            GasoCuencaTheme(darkTheme = darkTheme) {
+                GasoCuencaRoot(
+                    viewModel = viewModel,
+                    uiState = uiState,
+                    isDarkTheme = darkTheme
+                )
             }
         }
     }
@@ -84,8 +118,11 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun GasoCuencaRoot(viewModel: GasoCuencaViewModel) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+private fun GasoCuencaRoot(
+    viewModel: GasoCuencaViewModel,
+    uiState: GasoCuencaUiState,
+    isDarkTheme: Boolean
+) {
     val snackbarHostState = remember { SnackbarHostState() }
     var askedLocationOnce by rememberSaveable { mutableStateOf(false) }
 
@@ -154,10 +191,30 @@ private fun GasoCuencaRoot(viewModel: GasoCuencaViewModel) {
                     }
                 },
                 actions = {
+                    Switch(
+                        checked = isDarkTheme,
+                        onCheckedChange = viewModel::setDarkMode,
+                        modifier = Modifier.scale(0.82f),
+                        thumbContent = {
+                            Icon(
+                                imageVector = if (isDarkTheme) {
+                                    Icons.Rounded.DarkMode
+                                } else {
+                                    Icons.Rounded.LightMode
+                                },
+                                contentDescription = if (isDarkTheme) {
+                                    "Modo noche activado"
+                                } else {
+                                    "Modo día activado"
+                                },
+                                modifier = Modifier.size(SwitchDefaults.IconSize)
+                            )
+                        }
+                    )
                     IconButton(onClick = { viewModel.setFiltersSheetVisible(true) }) {
                         Icon(
                             imageVector = Icons.Rounded.Tune,
-                            contentDescription = "Filtros"
+                            contentDescription = "Filtros y configuración"
                         )
                     }
                 }
@@ -191,52 +248,66 @@ private fun GasoCuencaRoot(viewModel: GasoCuencaViewModel) {
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            // Selector rápido de combustible siempre accesible
-            FuelSelectorBar(
-                selectedFuel = uiState.selectedFuel,
-                onFuelSelected = viewModel::selectFuel
-            )
+            // Sección superior fija (combustibles, resumen de precios y avisos) siempre por encima del contenido
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.background)
+                    .zIndex(1f)
+            ) {
+                // Selector rápido de combustible siempre accesible
+                FuelSelectorBar(
+                    selectedFuel = uiState.selectedFuel,
+                    onFuelSelected = viewModel::selectFuel
+                )
 
-            // Barra resumen de precios (mín, medio, máx) y fecha oficial + actualización
-            PriceSummaryBar(
-                summary = uiState.priceSummary,
-                apiDate = uiState.apiDate,
-                loadedFromCache = uiState.loadedFromCache,
-                isRefreshing = uiState.isRefreshing,
-                refreshCooldownSec = uiState.refreshCooldownSec,
-                onRefreshClick = viewModel::refreshNow
-            )
+                // Barra resumen de precios (mín, medio, máx) y fecha oficial + actualización
+                PriceSummaryBar(
+                    summary = uiState.priceSummary,
+                    apiDate = uiState.apiDate,
+                    loadedFromCache = uiState.loadedFromCache,
+                    isRefreshing = uiState.isRefreshing,
+                    refreshCooldownSec = uiState.refreshCooldownSec,
+                    onRefreshClick = viewModel::refreshNow,
+                    isCustomApi = uiState.isCustomApiActive
+                )
 
-            uiState.warningBanner?.let { warning ->
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                uiState.warningBanner?.let { warning ->
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Warning,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = warning,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Warning,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = warning,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
                     }
                 }
             }
 
-            // Contenido principal según estado y pestaña
-            Box(modifier = Modifier.weight(1f)) {
+            // Contenido principal recortado a sus límites para evitar que el mapa invada la sección superior
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .clipToBounds()
+            ) {
                 when {
                     uiState.isLoading -> {
                         Column(
@@ -341,16 +412,22 @@ private fun GasoCuencaRoot(viewModel: GasoCuencaViewModel) {
         )
     }
 
-    // Bottom Sheet de filtros (radio, restringidas R, punto de referencia)
+    // Bottom Sheet de filtros y configuración (radio, restringidas R, punto de referencia y API)
     if (uiState.showFiltersSheet) {
         FilterControlsSheet(
             selectedRadius = uiState.selectedRadius,
             includeRestricted = uiState.includeRestricted,
             referenceLocation = uiState.referenceLocation,
+            customApiUrl = uiState.customApiUrl,
+            customApiHeader = uiState.customApiHeader,
+            isRefreshingApi = uiState.isRefreshing,
+            apiConfigError = uiState.apiConfigError,
             onRadiusSelected = viewModel::selectRadius,
             onIncludeRestrictedChanged = viewModel::setIncludeRestricted,
             onUseGpsClick = requestOrRefreshGps,
             onResetCuencaClick = viewModel::resetToCuencaCapital,
+            onSaveCustomApi = viewModel::saveCustomApiConfig,
+            onResetCustomApi = viewModel::resetCustomApiConfig,
             onDismiss = { viewModel.setFiltersSheetVisible(false) }
         )
     }

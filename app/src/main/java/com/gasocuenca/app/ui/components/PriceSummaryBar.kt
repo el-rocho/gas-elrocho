@@ -44,6 +44,7 @@ fun PriceSummaryBar(
     isRefreshing: Boolean,
     refreshCooldownSec: Int,
     onRefreshClick: () -> Unit,
+    isCustomApi: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -99,10 +100,11 @@ fun PriceSummaryBar(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val sourceTag = if (loadedFromCache) "caché" else "en vivo"
-                val dateLabel = if (apiDate.isNotBlank()) {
-                    "MITECO: $apiDate ($sourceTag)"
-                } else {
-                    "Datos del Ministerio ($sourceTag)"
+                val providerLabel = if (isCustomApi) "API personalizada" else "MITECO"
+                val dateLabel = when {
+                    apiDate.isNotBlank() -> "$providerLabel: $apiDate ($sourceTag)"
+                    isCustomApi -> "API personalizada ($sourceTag)"
+                    else -> "Datos del Ministerio ($sourceTag)"
                 }
                 Text(
                     text = dateLabel,

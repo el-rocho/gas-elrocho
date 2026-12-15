@@ -2,6 +2,7 @@ package com.gasocuenca.app.data.remote
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
@@ -12,11 +13,26 @@ class MitecoApiClient(
     private val client: OkHttpClient = defaultOkHttpClient(),
     private val endpoints: List<String> = DEFAULT_CUENCA_ENDPOINTS
 ) {
-    suspend fun fetchCuencaStationsRawJson(): String = withContext(Dispatchers.IO) {
+    suspend fun fetchCuencaStationsRawJson(
+        customEndpointUrl: String = "",
+        customHeader: String = ""
+    ): String = withContext(Dispatchers.IO) {
+        val trimmedCustomUrl = customEndpointUrl.trim()
+        val isCustom = trimmedCustomUrl.isNotEmpty()
+        val targetEndpoints = if (isCustom) {
+            if (!isValidEndpointUrl(trimmedCustomUrl)) {
+                throw IOException("URL de API no válida. Debe empezar por https:// o http://")
+            }
+            listOf(trimmedCustomUrl)
+        } else {
+            endpoints
+        }
+
+        val optionalHeader = if (isCustom) parseOptionalHeader(customHeader) else null
         var lastError: IOException? = null
 
-        for (endpoint in endpoints) {
-            val request = Request.Builder()
+        for (endpoint in targetEndpoints) {
+            val requestBuilder = Request.Builder()
                 .url(endpoint)
                 .header("Accept", "application/json")
                 .header("Accept-Language", "es-ES,es;q=0.9")
@@ -25,19 +41,30 @@ class MitecoApiClient(
                     "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) GasoCuenca/1.0"
                 )
                 .get()
-                .build()
+
+            if (optionalHeader != null) {
+                try {
+                    requestBuilder.header(optionalHeader.first, optionalHeader.second)
+                } catch (iae: IllegalArgumentException) {
+                    throw IOException("Cabecera HTTP no válida: ${iae.message}", iae)
+                }
+            }
+
+            val request = requestBuilder.build()
 
             try {
                 client.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) {
+                        val sourceName = if (isCustom) "la API personalizada" else "la API del Ministerio"
                         lastError = IOException(
-                            "Error HTTP ${response.code} al consultar la API del Ministerio"
+                            "Error HTTP ${response.code} al consultar $sourceName"
                         )
                         return@use
                     }
                     val body = response.body?.string()
                     if (body.isNullOrBlank()) {
-                        lastError = IOException("Respuesta vacía de la API del Ministerio")
+                        val sourceName = if (isCustom) "la API personalizada" else "la API del Ministerio"
+                        lastError = IOException("Respuesta vacía de $sourceName")
                         return@use
                     }
                     return@withContext body
@@ -47,7 +74,13 @@ class MitecoApiClient(
             }
         }
 
-        throw lastError ?: IOException("No se pudo conectar con la API del Ministerio")
+        throw lastError ?: IOException(
+            if (isCustom) {
+                "No se pudo conectar con la API personalizada"
+            } else {
+                "No se pudo conectar con la API del Ministerio"
+            }
+        )
     }
 
     companion object {
@@ -61,6 +94,28 @@ class MitecoApiClient(
             PRIMARY_CUENCA_ENDPOINT,
             FALLBACK_CUENCA_ENDPOINT
         )
+
+        fun isValidEndpointUrl(rawUrl: String): Boolean {
+            val httpUrl = rawUrl.trim().toHttpUrlOrNull() ?: return false
+            return httpUrl.scheme == "https" || httpUrl.scheme == "http"
+        }
+
+        /**
+         * Acepta formato "Nombre-Cabecera: Valor" (p. ej. "X-API-Key: abc123")
+         * o un token directo, que se envía como "Authorization: Bearer <token>".
+         */
+        fun parseOptionalHeader(rawHeader: String): Pair<String, String>? {
+            val trimmed = rawHeader.trim()
+            if (trimmed.isEmpty()) return null
+            val colonIndex = trimmed.indexOf(':')
+            return if (colonIndex > 0) {
+                val name = trimmed.substring(0, colonIndex).trim()
+                val value = trimmed.substring(colonIndex + 1).trim()
+                if (name.isNotEmpty() && value.isNotEmpty()) name to value else null
+            } else {
+                "Authorization" to "Bearer $trimmed"
+            }
+        }
 
         fun defaultOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
             .protocols(listOf(Protocol.HTTP_1_1))
