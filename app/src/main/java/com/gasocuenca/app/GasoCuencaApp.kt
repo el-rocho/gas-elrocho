@@ -16,7 +16,7 @@ class GasoCuencaApp : Application() {
         val config = Configuration.getInstance()
         config.load(this, osmdroidPrefs)
         // User-Agent propio obligatorio por la política de tiles de OpenStreetMap
-        config.userAgentValue = "GasoCuenca/${BuildConfig.VERSION_NAME} (Android; com.gasocuenca.app)"
+        config.userAgentValue = "gas-elrocho/${BuildConfig.VERSION_NAME} (Android; com.gasocuenca.app)"
         // Almacenamos la caché de tiles en cacheDir para no requerir permisos de almacenamiento
         val basePath = File(cacheDir, "osmdroid").apply { mkdirs() }
         val tileCache = File(basePath, "tiles").apply { mkdirs() }

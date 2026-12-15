@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="assets/icon.png" alt="Icono de GasoCuenca" width="112" height="112" />
+  <img src="assets/icon.png" alt="Icono de gas-elrocho" width="112" height="112" />
 </p>
 
-<h1 align="center">GasoCuenca</h1>
+<h1 align="center">gas-elrocho</h1>
 
 <p align="center">
   <strong>Encuentra la gasolinera más barata en cualquier provincia de España.</strong><br />
@@ -18,9 +18,9 @@
 
 ---
 
-## ¿Qué puedes hacer con GasoCuenca?
+## ¿Qué puedes hacer con gas-elrocho?
 
-Aunque nació pensada para Cuenca, **GasoCuenca funciona en las 52 provincias de España** (incluidas Ceuta y Melilla). Por defecto arranca en Cuenca, y puedes cambiar de provincia en un segundo desde los ajustes.
+**gas-elrocho** te permite consultar gasolineras en **las 52 provincias de España** (incluidas Ceuta y Melilla). Por defecto arranca en Cuenca, y puedes cambiar de provincia en un segundo desde los ajustes.
 
 ### 🗺️ Mapa interactivo y búsqueda donde tú quieras
 - **Colores de un vistazo:** las gasolineras aparecen en el mapa con su precio y color según sean más baratas (verde), precio medio (ámbar) o más caras (rojo).
@@ -54,7 +54,7 @@ Aunque nació pensada para Cuenca, **GasoCuenca funciona en las 52 provincias de
 ### Opción 1: Descarga directa (la más sencilla)
 
 1. Entra en la página de **[Última versión (Releases)](https://github.com/el-rocho/gas-elrocho/releases/latest)**.
-2. Descarga el archivo **`GasoCuenca-v*.apk`**.
+2. Descarga el archivo **`gas-elrocho-v*.apk`**.
 3. Abre el archivo descargado en tu móvil y pulsa **Instalar** (si Android te pide permiso para instalar aplicaciones desde el navegador, acéptalo).
 
 ### Opción 2: Con Obtainium (recomendada para actualizaciones automáticas)
@@ -115,7 +115,7 @@ El APK generado queda en `app/build/outputs/apk/debug/app-debug.apk`.
 ### Publicación automática y firma de APK
 
 - Cada `push` a `main` ejecuta tests y compila el APK en `.github/workflows/build-apk.yml`.
-- Cada tag con prefijo `v` (por ejemplo `git tag v1.1.2 && git push origin v1.1.2`) publica automáticamente una GitHub Release con el APK y `SHA256SUMS.txt` mediante `.github/workflows/release-apk.yml`.
+- Cada tag con prefijo `v` (por ejemplo `git tag v1.1.3 && git push origin v1.1.3`) publica automáticamente una GitHub Release con el APK y `SHA256SUMS.txt` mediante `.github/workflows/release-apk.yml`.
 - El repositorio incluye un `app/debug.keystore` fijo para que las actualizaciones *debug* en Obtainium compartan siempre la misma firma. Si añades los secretos `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` y `KEY_PASSWORD` en **Settings → Secrets and variables → Actions**, las releases se firmarán automáticamente en modo `release`.
 
 </details>

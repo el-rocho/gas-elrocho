@@ -1,4 +1,4 @@
-name: Build GasoCuenca APK
+name: Build gas-elrocho APK
 
 on:
   push:
@@ -37,7 +37,7 @@ jobs:
       - name: Subir APK instalable como artefacto
         uses: actions/upload-artifact@v4
         with:
-          name: GasoCuenca-debug-apk
+          name: gas-elrocho-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
           if-no-files-found: error

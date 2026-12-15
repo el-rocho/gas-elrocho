@@ -188,7 +188,7 @@ private fun GasoCuencaRoot(
                             )
                             Image(
                                 painter = painterResource(id = R.drawable.ic_launcher_foreground),
-                                contentDescription = "GasoCuenca",
+                                contentDescription = "gas-elrocho",
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .scale(1.5f)
@@ -197,7 +197,7 @@ private fun GasoCuencaRoot(
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
-                                text = "GasoCuenca",
+                                text = "gas-elrocho",
                                 style = MaterialTheme.typography.titleLarge
                             )
                             Text(

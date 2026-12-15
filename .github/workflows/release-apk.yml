@@ -1,4 +1,4 @@
-name: Release GasoCuenca APK
+name: Release gas-elrocho APK
 
 on:
   push:
@@ -64,40 +64,40 @@ jobs:
             export RELEASE_KEYSTORE_PATH="${RUNNER_TEMP}/release.keystore"
             ./gradlew assembleRelease --stacktrace
             APK_SRC="app/build/outputs/apk/release/app-release.apk"
-            APK_OUT="release-assets/GasoCuenca-${TAG}.apk"
+            APK_OUT="release-assets/gas-elrocho-${TAG}.apk"
             echo "variant=release" >> "$GITHUB_OUTPUT"
           else
             ./gradlew assembleDebug --stacktrace
             APK_SRC="app/build/outputs/apk/debug/app-debug.apk"
-            APK_OUT="release-assets/GasoCuenca-${TAG}.apk"
+            APK_OUT="release-assets/gas-elrocho-${TAG}.apk"
             echo "variant=debug" >> "$GITHUB_OUTPUT"
           fi
 
           cp "$APK_SRC" "$APK_OUT"
-          (cd release-assets && sha256sum "GasoCuenca-${TAG}.apk" > SHA256SUMS.txt)
+          (cd release-assets && sha256sum "gas-elrocho-${TAG}.apk" > SHA256SUMS.txt)
           echo "apk_path=${APK_OUT}" >> "$GITHUB_OUTPUT"
 
       - name: Publicar GitHub Release con APK descargable (compatible con Obtainium)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
-          name: GasoCuenca ${{ steps.meta.outputs.tag }}
+          name: gas-elrocho ${{ steps.meta.outputs.tag }}
           generate_release_notes: true
           body: |
             <p align="center">
-              <img src="https://raw.githubusercontent.com/el-rocho/gas-elrocho/main/assets/icon.png" alt="GasoCuenca" width="84" height="84" />
+              <img src="https://raw.githubusercontent.com/el-rocho/gas-elrocho/main/assets/icon.png" alt="gas-elrocho" width="84" height="84" />
             </p>
 
-            ## GasoCuenca ${{ steps.meta.outputs.tag }}
+            ## gas-elrocho ${{ steps.meta.outputs.tag }}
 
             Consulta los precios oficiales de carburantes en **cualquier provincia de España** con mapa interactivo, Top 10 y calculadora de ahorro. Gratis, sin anuncios y compatible con GrapheneOS y Obtainium.
 
-            - **Archivo instalable:** `GasoCuenca-${{ steps.meta.outputs.tag }}.apk`
+            - **Archivo instalable:** `gas-elrocho-${{ steps.meta.outputs.tag }}.apk`
             - **Tipo de firma:** `${{ steps.build.outputs.variant }}`
             - **Compatibilidad:** Android 8.0 o superior
 
             ### Cómo instalar o actualizar
-            - **Descarga directa:** baja el archivo `GasoCuenca-${{ steps.meta.outputs.tag }}.apk` y ábrelo en tu móvil Android.
+            - **Descarga directa:** baja el archivo `gas-elrocho-${{ steps.meta.outputs.tag }}.apk` y ábrelo en tu móvil Android.
             - **Con Obtainium:** añade `https://github.com/el-rocho/gas-elrocho` para recibir nuevas versiones automáticamente.
           files: |
             release-assets/*.apk

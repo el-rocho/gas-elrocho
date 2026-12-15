@@ -40,7 +40,7 @@ class MitecoApiClient(
                 .header("Accept-Language", "es-ES,es;q=0.9")
                 .header(
                     "User-Agent",
-                    "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) GasoCuenca/1.1"
+                    "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) gas-elrocho/1.1"
                 )
                 .get()
 
