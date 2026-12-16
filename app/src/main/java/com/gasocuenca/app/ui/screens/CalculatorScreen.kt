@@ -53,6 +53,7 @@ import com.gasocuenca.app.domain.model.CalculatorSettings
 import com.gasocuenca.app.domain.model.SavingsComparisonResult
 import com.gasocuenca.app.domain.model.StationWithMetrics
 import com.gasocuenca.app.domain.model.TripMode
+import com.gasocuenca.app.ui.components.formatDiscountEurPerLiter
 import com.gasocuenca.app.ui.components.formatDistanceKm
 import com.gasocuenca.app.ui.components.formatEuros
 import com.gasocuenca.app.ui.components.formatFuelPrice
@@ -410,6 +411,33 @@ private fun SavingsResultCard(
                 label = "Desvío real estimado",
                 value = "${formatDistanceKm(result.effectiveTripKm)} (recta: ${formatDistanceKm(result.extraStraightDistanceKm)})"
             )
+
+            val baselineDiscount = result.baselineStation.appliedDiscount
+            val targetDiscount = result.targetStation.appliedDiscount
+            if (baselineDiscount != null || targetDiscount != null) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
+                val discountNotes = buildList {
+                    baselineDiscount?.let {
+                        add(
+                            "Habitual (${result.baselineStation.station.displayName}): ${
+                                formatDiscountEurPerLiter(it.totalDiscountEurPerLiter)
+                            } · ${it.settlementShortLabel}"
+                        )
+                    }
+                    targetDiscount?.let {
+                        add(
+                            "Alternativa (${result.targetStation.station.displayName}): ${
+                                formatDiscountEurPerLiter(it.totalDiscountEurPerLiter)
+                            } · ${it.settlementShortLabel}"
+                        )
+                    }
+                }
+                Text(
+                    text = "Incluye tus descuentos: ${discountNotes.joinToString(" | ")}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
+                )
+            }
         }
     }
 }
@@ -454,8 +482,9 @@ private fun StationDropdownPicker(
         expanded = expanded,
         onExpandedChange = { expanded = !expanded }
     ) {
+        val selectedPricePrefix = if (selected.hasDiscount) "↓" else ""
         OutlinedTextField(
-            value = "${selected.station.displayName} · ${formatFuelPrice(selected.selectedPrice)} (${formatDistanceKm(selected.estimatedRoadDistanceKm)})",
+            value = "${selected.station.displayName} · $selectedPricePrefix${formatFuelPrice(selected.selectedPrice)} (${formatDistanceKm(selected.estimatedRoadDistanceKm)})",
             onValueChange = {},
             readOnly = true,
             label = { Text(label) },
@@ -470,20 +499,26 @@ private fun StationDropdownPicker(
             onDismissRequest = { expanded = false }
         ) {
             options.take(30).forEach { option ->
+                val optionPricePrefix = if (option.hasDiscount) "↓" else ""
+                val discountSuffix = option.appliedDiscount?.let {
+                    " · Dto. ${formatDiscountEurPerLiter(it.totalDiscountEurPerLiter)} (${it.settlementShortLabel})"
+                }.orEmpty()
                 DropdownMenuItem(
                     text = {
                         Column {
                             Text(
-                                text = "${option.station.displayName} — ${formatFuelPrice(option.selectedPrice)}",
+                                text = "${option.station.displayName} — $optionPricePrefix${formatFuelPrice(option.selectedPrice)}",
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "${option.station.locality.ifBlank { option.station.municipality }} · ~${formatDistanceKm(option.estimatedRoadDistanceKm)}",
+                                text = "${option.station.locality.ifBlank { option.station.municipality }} · ~${formatDistanceKm(option.estimatedRoadDistanceKm)}$discountSuffix",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     },

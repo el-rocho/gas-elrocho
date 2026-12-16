@@ -27,9 +27,10 @@
 - **Centra el área donde necesites:** usa tu ubicación GPS, **mantén pulsado cualquier punto del mapa** o pulsa el botón de diana para mover el área de búsqueda a la zona que estés viendo.
 - **Elige el radio:** filtra a **5 km**, **10 km**, **15 km** o toda la **Provincia**.
 
-### ⛽ Precios oficiales y combustibles
+### ⛽ Precios oficiales, combustibles y descuentos
 - Consulta en tiempo real los precios oficiales publicados por el Ministerio (MITECO) para **Gasolina 95 E5**, **Gasolina 98 E5**, **Gasóleo A (Diésel)** y **Gasóleo Premium**.
-- Toca cualquier gasolinera para ver todos sus combustibles, dirección, horario (destacando las abiertas **24H**), guardarla como favorita o abrir la ruta en tu app de navegación con **Cómo llegar**.
+- **Descuentos por marca y descuento general:** configura en ajustes (o desde la ficha de cualquier estación) tus descuentos en **cént./L** o **%** (Repsol/Waylet, Moeve/Cepsa, BP, Shell/DISA, Galp, Carrefour, cooperativas locales…), diferenciando **Descuento directo** frente a **Saldo fidelización**, importes específicos en Premium y un **descuento general** acumulable o no para tarjetas bancarias.
+- Toca cualquier gasolinera para ver todos sus combustibles (precio final y precio oficial del tótem), dirección, horario (destacando las abiertas **24H**), guardarla como favorita o abrir la ruta en tu app de navegación con **Cómo llegar**.
 - Por defecto muestra solo gasolineras abiertas al público, con opción en ajustes de incluir también estaciones restringidas (**Solo socios / Cooperativa**).
 
 ### ⚡ Electrolineras (NAP DGT + complemento Mapa REVE)

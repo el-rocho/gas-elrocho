@@ -36,14 +36,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.gasocuenca.app.domain.model.StationWithMetrics
+import com.gasocuenca.app.ui.components.formatAppliedDiscountCompactBadge
 import com.gasocuenca.app.ui.components.formatDistanceKm
 import com.gasocuenca.app.ui.components.formatFuelPrice
+import com.gasocuenca.app.ui.components.formatFuelPriceCompact
 import com.gasocuenca.app.ui.components.toColor
 import com.gasocuenca.app.ui.state.RankingSortOrder
 import com.gasocuenca.app.ui.theme.PriceCheapGreen
+import com.gasocuenca.app.ui.theme.PriceMediumAmber
 
 @Composable
 fun TopRankingScreen(
@@ -334,6 +338,25 @@ private fun StationRankingCard(
                         fontWeight = FontWeight.Bold,
                         color = priceColor,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+                item.appliedDiscount?.let { discount ->
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = formatFuelPriceCompact(item.officialPrice),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textDecoration = TextDecoration.LineThrough
+                    )
+                    Text(
+                        text = formatAppliedDiscountCompactBadge(discount),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (discount.hasDirect && !discount.hasLoyaltyBalance) {
+                            PriceCheapGreen
+                        } else {
+                            PriceMediumAmber
+                        }
                     )
                 }
                 IconButton(

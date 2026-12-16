@@ -74,6 +74,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.gasocuenca.app.domain.util.DiscountEngine
+import com.gasocuenca.app.ui.components.BrandDiscountsSheet
+import com.gasocuenca.app.ui.components.DiscountEditorTarget
+import com.gasocuenca.app.ui.components.DiscountRuleEditorDialog
 import com.gasocuenca.app.ui.components.EvPowerSelectorBar
 import com.gasocuenca.app.ui.components.EvStationDetailSheet
 import com.gasocuenca.app.ui.components.EvSummaryBar
@@ -328,7 +332,12 @@ private fun GasoCuencaRoot(
                         isRefreshing = uiState.isRefreshing,
                         refreshCooldownSec = uiState.refreshCooldownSec,
                         onRefreshClick = viewModel::refreshNow,
-                        isCustomApi = uiState.isCustomApiActive
+                        isCustomApi = uiState.isCustomApiActive,
+                        hasConfiguredDiscounts = uiState.discountsConfig.hasAnyConfigured,
+                        discountsMasterEnabled = uiState.discountsConfig.masterEnabled,
+                        activeDiscountsCount = uiState.discountsConfig.activeRulesCount,
+                        onToggleDiscountsClick = viewModel::toggleDiscountsMasterEnabled,
+                        onOpenDiscountsClick = { viewModel.setDiscountsSheetVisible(true) }
                     )
                 }
 
@@ -566,8 +575,10 @@ private fun GasoCuencaRoot(
             StationDetailSheet(
                 item = selected,
                 selectedFuel = uiState.selectedFuel,
+                discountsConfig = uiState.discountsConfig,
                 onToggleFavorite = viewModel::toggleFavorite,
                 onCompareInCalculator = viewModel::compareStationInCalculator,
+                onConfigureBrandDiscount = viewModel::openQuickDiscountEditorForBrand,
                 onNavigationError = viewModel::showSnackbar,
                 onDismiss = { viewModel.selectStation(null) }
             )
@@ -581,6 +592,7 @@ private fun GasoCuencaRoot(
             selectedProvince = uiState.selectedProvince,
             selectedRadius = uiState.selectedRadius,
             includeRestricted = uiState.includeRestricted,
+            discountsConfig = uiState.discountsConfig,
             selectedEvConnectorFilter = uiState.evState.selectedConnectorFilter,
             onlyEvCardPayment = uiState.evState.onlyCardPayment,
             reveApiKey = uiState.evState.reveApiKey,
@@ -592,6 +604,7 @@ private fun GasoCuencaRoot(
             onProvinceSelected = viewModel::selectProvince,
             onRadiusSelected = viewModel::selectRadius,
             onIncludeRestrictedChanged = viewModel::setIncludeRestricted,
+            onOpenDiscountsClick = { viewModel.setDiscountsSheetVisible(true) },
             onEvConnectorFilterSelected = viewModel::selectEvConnectorFilter,
             onOnlyEvCardPaymentChanged = viewModel::setOnlyEvCardPayment,
             onSaveReveApiKey = viewModel::saveReveApiKey,
@@ -600,6 +613,53 @@ private fun GasoCuencaRoot(
             onSaveCustomApi = viewModel::saveCustomApiConfig,
             onResetCustomApi = viewModel::resetCustomApiConfig,
             onDismiss = { viewModel.setFiltersSheetVisible(false) }
+        )
+    }
+
+    // Bottom Sheet de gestión de descuentos por marca y descuento global
+    if (uiState.showDiscountsSheet && !uiState.isEvMode) {
+        BrandDiscountsSheet(
+            config = uiState.discountsConfig,
+            suggestedCustomBrands = uiState.suggestedCustomBrands,
+            onMasterEnabledChange = viewModel::setDiscountsMasterEnabled,
+            onSaveBrandRule = viewModel::saveBrandDiscount,
+            onToggleBrandRule = viewModel::toggleBrandDiscount,
+            onDeleteBrandRule = viewModel::deleteBrandDiscount,
+            onSaveGlobalDiscount = viewModel::saveGlobalDiscount,
+            onToggleGlobalDiscount = viewModel::toggleGlobalDiscount,
+            onClearGlobalDiscount = viewModel::clearGlobalDiscount,
+            onDismiss = { viewModel.setDiscountsSheetVisible(false) }
+        )
+    }
+
+    // Editor rápido abierto desde la ficha de una gasolinera
+    uiState.quickDiscountEditorBrand?.let { stationBrand ->
+        val existingRule = DiscountEngine.findMatchingRuleForStationBrand(
+            rawStationBrand = stationBrand,
+            rules = uiState.discountsConfig.brandRules
+        )
+        val preset = DiscountEngine.findPresetForStationBrand(stationBrand)
+        val editorTarget = when {
+            existingRule != null && existingRule.isCustom -> DiscountEditorTarget.CustomBrand(
+                initialName = existingRule.displayName,
+                existing = existingRule,
+                suggestedBrands = uiState.suggestedCustomBrands
+            )
+            preset != null -> DiscountEditorTarget.KnownBrand(
+                preset = preset,
+                existing = existingRule?.takeIf { it.brandKey == preset.key }
+            )
+            else -> DiscountEditorTarget.CustomBrand(
+                initialName = stationBrand,
+                existing = null,
+                suggestedBrands = uiState.suggestedCustomBrands
+            )
+        }
+        DiscountRuleEditorDialog(
+            target = editorTarget,
+            onSaveBrandRule = viewModel::saveBrandDiscount,
+            onDeleteBrandRule = viewModel::deleteBrandDiscount,
+            onDismiss = viewModel::dismissQuickDiscountEditor
         )
     }
 

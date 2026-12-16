@@ -17,7 +17,10 @@ import com.gasocuenca.app.data.remote.MitecoApiClient
 import com.gasocuenca.app.data.remote.NapDgtApiClient
 import com.gasocuenca.app.data.repository.EvStationRepository
 import com.gasocuenca.app.data.repository.FuelStationRepository
+import com.gasocuenca.app.domain.model.AppliedDiscount
+import com.gasocuenca.app.domain.model.BrandDiscountRule
 import com.gasocuenca.app.domain.model.CalculatorSettings
+import com.gasocuenca.app.domain.model.DiscountsConfig
 import com.gasocuenca.app.domain.model.EnergyMode
 import com.gasocuenca.app.domain.model.EvConnectorFilter
 import com.gasocuenca.app.domain.model.EvPowerFilter
@@ -27,6 +30,7 @@ import com.gasocuenca.app.domain.model.EvStationWithMetrics
 import com.gasocuenca.app.domain.model.EvSummary
 import com.gasocuenca.app.domain.model.FuelType
 import com.gasocuenca.app.domain.model.GasStation
+import com.gasocuenca.app.domain.model.GlobalDiscountConfig
 import com.gasocuenca.app.domain.model.LocationSource
 import com.gasocuenca.app.domain.model.RadiusFilter
 import com.gasocuenca.app.domain.model.ReferenceLocation
@@ -35,6 +39,7 @@ import com.gasocuenca.app.domain.model.SavingsComparisonResult
 import com.gasocuenca.app.domain.model.SpanishProvince
 import com.gasocuenca.app.domain.model.StationWithMetrics
 import com.gasocuenca.app.domain.model.TripMode
+import com.gasocuenca.app.domain.util.DiscountEngine
 import com.gasocuenca.app.domain.util.EvMetricsUtils
 import com.gasocuenca.app.domain.util.GeoUtils
 import com.gasocuenca.app.domain.util.PricePercentileUtils
@@ -121,6 +126,10 @@ data class GasoCuencaUiState(
     val priceSummary: PriceSummary? = null,
     val selectedStationId: String? = null,
     val showFiltersSheet: Boolean = false,
+    val showDiscountsSheet: Boolean = false,
+    val quickDiscountEditorBrand: String? = null,
+    val discountsConfig: DiscountsConfig = DiscountsConfig(),
+    val suggestedCustomBrands: List<String> = emptyList(),
     val refreshCooldownSec: Int = 0,
     // Top 10
     val rankingSortOrder: RankingSortOrder = RankingSortOrder.PRICE,
@@ -250,6 +259,7 @@ class GasoCuencaViewModel(
                             customApiUrl = prefs.customApiUrl,
                             customApiHeader = prefs.customApiHeader,
                             calculatorSettings = prefs.calculatorSettings,
+                            discountsConfig = prefs.discountsConfig,
                             evState = state.evState.copy(
                                 selectedPowerFilter = prefs.selectedEvPowerFilter,
                                 selectedConnectorFilter = prefs.selectedEvConnectorFilter,
@@ -281,6 +291,7 @@ class GasoCuencaViewModel(
                     errorMessage = null,
                     selectedProvince = initialProvince,
                     referenceLocation = ReferenceLocation.forProvinceCapital(initialProvince),
+                    discountsConfig = initialPrefs.discountsConfig,
                     mapCenterTrigger = System.currentTimeMillis(),
                     evState = it.evState.copy(
                         isLoading = initialMode == EnergyMode.EV,
@@ -837,6 +848,85 @@ class GasoCuencaViewModel(
         }
     }
 
+    fun setDiscountsSheetVisible(visible: Boolean) {
+        _uiState.update {
+            it.copy(
+                showDiscountsSheet = visible,
+                showFiltersSheet = if (visible) false else it.showFiltersSheet
+            )
+        }
+    }
+
+    fun openQuickDiscountEditorForBrand(rawBrand: String) {
+        _uiState.update {
+            it.copy(quickDiscountEditorBrand = rawBrand.trim().ifBlank { null })
+        }
+    }
+
+    fun dismissQuickDiscountEditor() {
+        _uiState.update { it.copy(quickDiscountEditorBrand = null) }
+    }
+
+    fun toggleDiscountsMasterEnabled() {
+        val next = !_uiState.value.discountsConfig.masterEnabled
+        setDiscountsMasterEnabled(next)
+    }
+
+    fun setDiscountsMasterEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesStore.updateDiscountsMasterEnabled(enabled)
+            showSnackbar(
+                if (enabled) {
+                    "Descuentos activados en los precios."
+                } else {
+                    "Descuentos pausados. Mostrando precios oficiales."
+                }
+            )
+        }
+    }
+
+    fun saveBrandDiscount(rule: BrandDiscountRule) {
+        viewModelScope.launch {
+            preferencesStore.saveBrandDiscount(rule)
+            _uiState.update { it.copy(quickDiscountEditorBrand = null) }
+            showSnackbar("Descuento guardado para ${rule.displayName}.")
+        }
+    }
+
+    fun toggleBrandDiscount(ruleId: String, enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesStore.toggleBrandDiscount(ruleId, enabled)
+        }
+    }
+
+    fun deleteBrandDiscount(ruleId: String, displayName: String) {
+        viewModelScope.launch {
+            preferencesStore.deleteBrandDiscount(ruleId)
+            _uiState.update { it.copy(quickDiscountEditorBrand = null) }
+            showSnackbar("Descuento de $displayName eliminado.")
+        }
+    }
+
+    fun saveGlobalDiscount(config: GlobalDiscountConfig) {
+        viewModelScope.launch {
+            preferencesStore.saveGlobalDiscount(config)
+            showSnackbar("Descuento general guardado.")
+        }
+    }
+
+    fun toggleGlobalDiscount(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesStore.toggleGlobalDiscount(enabled)
+        }
+    }
+
+    fun clearGlobalDiscount() {
+        viewModelScope.launch {
+            preferencesStore.clearGlobalDiscount()
+            showSnackbar("Descuento general eliminado.")
+        }
+    }
+
     fun selectStation(stationId: String?) {
         _uiState.update { it.copy(selectedStationId = stationId) }
     }
@@ -1267,9 +1357,10 @@ class GasoCuencaViewModel(
         val favorites = latestPrefs.favoriteStationIds
 
         // 1. Filtrar por tipo de venta (P / R), precio disponible y radio activo
+        val discountsConfig = state.discountsConfig
         val rawInRadius = allRawStations.mapNotNull { station ->
             if (!state.includeRestricted && station.isRestricted) return@mapNotNull null
-            val price = station.priceFor(fuel) ?: return@mapNotNull null
+            val officialPrice = station.priceFor(fuel) ?: return@mapNotNull null
             val straightKm = GeoUtils.haversineKm(
                 ref.latitude,
                 ref.longitude,
@@ -1277,20 +1368,35 @@ class GasoCuencaViewModel(
                 station.longitude
             )
             if (radiusKm != null && straightKm > radiusKm) return@mapNotNull null
-            Triple(station, price, straightKm)
+            val appliedDiscount = DiscountEngine.resolveDiscount(
+                station = station,
+                fuelType = fuel,
+                officialPrice = officialPrice,
+                config = discountsConfig
+            )
+            val effectivePrice = appliedDiscount?.finalPrice ?: officialPrice
+            RawStationInRadius(
+                station = station,
+                officialPrice = officialPrice,
+                effectivePrice = effectivePrice,
+                appliedDiscount = appliedDiscount,
+                straightKm = straightKm
+            )
         }
 
-        val allPrices = rawInRadius.map { it.second }
+        val allPrices = rawInRadius.map { it.effectivePrice }
         val summary = PricePercentileUtils.summarize(allPrices)
 
-        val stationsWithMetrics = rawInRadius.map { (station, price, straightKm) ->
+        val stationsWithMetrics = rawInRadius.map { entry ->
             StationWithMetrics(
-                station = station,
-                selectedPrice = price,
-                straightDistanceKm = straightKm,
-                estimatedRoadDistanceKm = GeoUtils.estimatedRoadKm(straightKm),
-                priceTier = PricePercentileUtils.classifyPrice(price, allPrices),
-                isFavorite = station.id in favorites
+                station = entry.station,
+                selectedPrice = entry.effectivePrice,
+                straightDistanceKm = entry.straightKm,
+                estimatedRoadDistanceKm = GeoUtils.estimatedRoadKm(entry.straightKm),
+                priceTier = PricePercentileUtils.classifyPrice(entry.effectivePrice, allPrices),
+                isFavorite = entry.station.id in favorites,
+                officialPrice = entry.officialPrice,
+                appliedDiscount = entry.appliedDiscount
             )
         }.sortedWith(compareBy<StationWithMetrics> { it.selectedPrice }.thenBy { it.straightDistanceKm })
 
@@ -1362,12 +1468,15 @@ class GasoCuencaViewModel(
         val validSelectedEvId = state.evState.selectedStationId
             ?.takeIf { id -> evDerived.stationsInRadius.any { it.station.id == id } }
 
+        val suggestedBrands = DiscountEngine.extractSuggestedCustomBrands(allRawStations)
+
         return state.copy(
             stationsInRadius = stationsWithMetrics,
             priceSummary = summary,
             selectedStationId = validSelectedStationId,
             filteredRankingStations = rankingFiltered,
             comparisonResult = comparison,
+            suggestedCustomBrands = suggestedBrands,
             evState = state.evState.copy(
                 stationsInRadius = evDerived.stationsInRadius,
                 summary = evDerived.summary,
@@ -1376,6 +1485,14 @@ class GasoCuencaViewModel(
             )
         )
     }
+
+    private data class RawStationInRadius(
+        val station: GasStation,
+        val officialPrice: Double,
+        val effectivePrice: Double,
+        val appliedDiscount: AppliedDiscount?,
+        val straightKm: Double
+    )
 
     companion object {
         const val MANUAL_REFRESH_COOLDOWN_MS = 60L * 1000L // 60 segundos para MITECO

@@ -21,12 +21,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.ElectricBolt
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.LocalOffer
 import androidx.compose.material.icons.rounded.LocationCity
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MyLocation
@@ -59,6 +61,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.gasocuenca.app.data.remote.MitecoApiClient
+import com.gasocuenca.app.domain.model.DiscountsConfig
 import com.gasocuenca.app.domain.model.EnergyMode
 import com.gasocuenca.app.domain.model.EvConnectorFilter
 import com.gasocuenca.app.domain.model.RadiusFilter
@@ -73,6 +76,7 @@ fun FilterControlsSheet(
     selectedProvince: SpanishProvince,
     selectedRadius: RadiusFilter,
     includeRestricted: Boolean,
+    discountsConfig: DiscountsConfig,
     selectedEvConnectorFilter: EvConnectorFilter,
     onlyEvCardPayment: Boolean,
     reveApiKey: String,
@@ -84,6 +88,7 @@ fun FilterControlsSheet(
     onProvinceSelected: (SpanishProvince) -> Unit,
     onRadiusSelected: (RadiusFilter) -> Unit,
     onIncludeRestrictedChanged: (Boolean) -> Unit,
+    onOpenDiscountsClick: () -> Unit,
     onEvConnectorFilterSelected: (EvConnectorFilter) -> Unit,
     onOnlyEvCardPaymentChanged: (Boolean) -> Unit,
     onSaveReveApiKey: (String) -> Unit,
@@ -250,6 +255,78 @@ fun FilterControlsSheet(
                         checked = includeRestricted,
                         onCheckedChange = onIncludeRestrictedChanged
                     )
+                }
+
+                HorizontalDivider()
+
+                // Descuentos por marca y descuento general
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Descuentos",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = onOpenDiscountsClick),
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (discountsConfig.isEffectivelyActive) {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                        },
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = if (discountsConfig.isEffectivelyActive) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
+                            } else {
+                                MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                            }
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.LocalOffer,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column {
+                                    Text(
+                                        text = "Descuentos por marca y tarjeta",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = formatDiscountsSettingsSubtitle(discountsConfig),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Icon(
+                                imageVector = Icons.Rounded.ChevronRight,
+                                contentDescription = "Configurar descuentos",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
             } else {
                 // Filtros específicos de electrolineras

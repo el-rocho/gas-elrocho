@@ -41,5 +41,10 @@ data class StationWithMetrics(
     val straightDistanceKm: Double,
     val estimatedRoadDistanceKm: Double,
     val priceTier: PriceTier,
-    val isFavorite: Boolean
-)
+    val isFavorite: Boolean,
+    val officialPrice: Double = selectedPrice,
+    val appliedDiscount: AppliedDiscount? = null
+) {
+    val hasDiscount: Boolean
+        get() = appliedDiscount != null && appliedDiscount.totalDiscountEurPerLiter > 0.0001
+}

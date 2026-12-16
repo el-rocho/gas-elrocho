@@ -10,16 +10,21 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.gasocuenca.app.domain.model.BrandDiscountRule
 import com.gasocuenca.app.domain.model.CalculatorSettings
+import com.gasocuenca.app.domain.model.DiscountsConfig
 import com.gasocuenca.app.domain.model.EnergyMode
 import com.gasocuenca.app.domain.model.EvConnectorFilter
 import com.gasocuenca.app.domain.model.EvPowerFilter
 import com.gasocuenca.app.domain.model.FuelType
+import com.gasocuenca.app.domain.model.GlobalDiscountConfig
 import com.gasocuenca.app.domain.model.RadiusFilter
 import com.gasocuenca.app.domain.model.SpanishProvince
 import com.gasocuenca.app.domain.model.TripMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
 
 private val Context.gasoCuencaDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "gasocuenca_preferences"
@@ -42,7 +47,8 @@ data class UserPreferences(
     val darkModeOverride: Boolean? = null,
     val customApiUrl: String = "",
     val customApiHeader: String = "",
-    val reveApiKey: String = ""
+    val reveApiKey: String = "",
+    val discountsConfig: DiscountsConfig = DiscountsConfig()
 ) {
     val selectedProvince: SpanishProvince
         get() = SpanishProvince.fromCode(selectedProvinceCode)
@@ -70,6 +76,9 @@ class UserPreferencesStore(private val context: Context) {
         val DARK_MODE = booleanPreferencesKey("dark_mode_enabled")
         val CUSTOM_API_URL = stringPreferencesKey("custom_api_url")
         val CUSTOM_API_HEADER = stringPreferencesKey("custom_api_header")
+        val DISCOUNTS_MASTER_ENABLED = booleanPreferencesKey("brand_discounts_enabled")
+        val BRAND_DISCOUNTS_JSON = stringPreferencesKey("brand_discounts_json")
+        val GLOBAL_DISCOUNT_JSON = stringPreferencesKey("global_discount_json")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.gasoCuencaDataStore.data.map { prefs ->
@@ -124,7 +133,12 @@ class UserPreferencesStore(private val context: Context) {
             darkModeOverride = prefs[Keys.DARK_MODE],
             customApiUrl = prefs[Keys.CUSTOM_API_URL].orEmpty().trim(),
             customApiHeader = prefs[Keys.CUSTOM_API_HEADER].orEmpty().trim(),
-            reveApiKey = prefs[Keys.REVE_API_KEY].orEmpty().trim()
+            reveApiKey = prefs[Keys.REVE_API_KEY].orEmpty().trim(),
+            discountsConfig = DiscountsConfig(
+                masterEnabled = prefs[Keys.DISCOUNTS_MASTER_ENABLED] ?: true,
+                globalDiscount = decodeGlobalDiscount(prefs[Keys.GLOBAL_DISCOUNT_JSON]),
+                brandRules = decodeBrandRules(prefs[Keys.BRAND_DISCOUNTS_JSON])
+            )
         )
     }
 
@@ -269,6 +283,105 @@ class UserPreferencesStore(private val context: Context) {
                     prefs[Keys.CUSTOM_API_HEADER] = cleanHeader
                 }
             }
+        }
+    }
+
+    suspend fun updateDiscountsMasterEnabled(enabled: Boolean) {
+        context.gasoCuencaDataStore.edit { prefs ->
+            prefs[Keys.DISCOUNTS_MASTER_ENABLED] = enabled
+        }
+    }
+
+    suspend fun saveBrandDiscount(rule: BrandDiscountRule) {
+        context.gasoCuencaDataStore.edit { prefs ->
+            val current = decodeBrandRules(prefs[Keys.BRAND_DISCOUNTS_JSON]).toMutableList()
+            val existingIdx = current.indexOfFirst { it.id == rule.id || it.brandKey == rule.brandKey }
+            if (existingIdx >= 0) {
+                current[existingIdx] = rule
+            } else {
+                current.add(rule)
+            }
+            prefs[Keys.BRAND_DISCOUNTS_JSON] = encodeBrandRules(current)
+            if (rule.enabled && rule.hasPositiveValue) {
+                prefs[Keys.DISCOUNTS_MASTER_ENABLED] = true
+            }
+        }
+    }
+
+    suspend fun toggleBrandDiscount(ruleId: String, enabled: Boolean) {
+        context.gasoCuencaDataStore.edit { prefs ->
+            val updated = decodeBrandRules(prefs[Keys.BRAND_DISCOUNTS_JSON]).map { rule ->
+                if (rule.id == ruleId) rule.copy(enabled = enabled) else rule
+            }
+            prefs[Keys.BRAND_DISCOUNTS_JSON] = encodeBrandRules(updated)
+        }
+    }
+
+    suspend fun deleteBrandDiscount(ruleId: String) {
+        context.gasoCuencaDataStore.edit { prefs ->
+            val updated = decodeBrandRules(prefs[Keys.BRAND_DISCOUNTS_JSON])
+                .filterNot { it.id == ruleId }
+            if (updated.isEmpty()) {
+                prefs.remove(Keys.BRAND_DISCOUNTS_JSON)
+            } else {
+                prefs[Keys.BRAND_DISCOUNTS_JSON] = encodeBrandRules(updated)
+            }
+        }
+    }
+
+    suspend fun saveGlobalDiscount(config: GlobalDiscountConfig) {
+        context.gasoCuencaDataStore.edit { prefs ->
+            if (!config.isConfigured) {
+                prefs.remove(Keys.GLOBAL_DISCOUNT_JSON)
+            } else {
+                prefs[Keys.GLOBAL_DISCOUNT_JSON] = encodeGlobalDiscount(config)
+                if (config.enabled) {
+                    prefs[Keys.DISCOUNTS_MASTER_ENABLED] = true
+                }
+            }
+        }
+    }
+
+    suspend fun toggleGlobalDiscount(enabled: Boolean) {
+        context.gasoCuencaDataStore.edit { prefs ->
+            val current = decodeGlobalDiscount(prefs[Keys.GLOBAL_DISCOUNT_JSON])
+            if (current.isConfigured) {
+                prefs[Keys.GLOBAL_DISCOUNT_JSON] = encodeGlobalDiscount(current.copy(enabled = enabled))
+            }
+        }
+    }
+
+    suspend fun clearGlobalDiscount() {
+        context.gasoCuencaDataStore.edit { prefs ->
+            prefs.remove(Keys.GLOBAL_DISCOUNT_JSON)
+        }
+    }
+
+    companion object {
+        private val discountJson = Json {
+            ignoreUnknownKeys = true
+            encodeDefaults = true
+            isLenient = true
+        }
+
+        fun encodeBrandRules(rules: List<BrandDiscountRule>): String =
+            discountJson.encodeToString(ListSerializer(BrandDiscountRule.serializer()), rules)
+
+        fun decodeBrandRules(raw: String?): List<BrandDiscountRule> {
+            if (raw.isNullOrBlank()) return emptyList()
+            return runCatching {
+                discountJson.decodeFromString(ListSerializer(BrandDiscountRule.serializer()), raw)
+            }.getOrDefault(emptyList())
+        }
+
+        fun encodeGlobalDiscount(config: GlobalDiscountConfig): String =
+            discountJson.encodeToString(GlobalDiscountConfig.serializer(), config)
+
+        fun decodeGlobalDiscount(raw: String?): GlobalDiscountConfig {
+            if (raw.isNullOrBlank()) return GlobalDiscountConfig()
+            return runCatching {
+                discountJson.decodeFromString(GlobalDiscountConfig.serializer(), raw)
+            }.getOrDefault(GlobalDiscountConfig())
         }
     }
 }

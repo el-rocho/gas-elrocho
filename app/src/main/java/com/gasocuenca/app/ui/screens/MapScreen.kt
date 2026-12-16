@@ -232,11 +232,12 @@ fun MapScreen(
                 stations.asReversed().forEach { item ->
                     val priceText = formatFuelPriceCompact(item.selectedPrice)
                     val bgColor = item.priceTier.toColor().toArgb()
-                    val cacheKey = "F|${priceText}|$bgColor|${item.isFavorite}|${item.station.isRestricted}"
+                    val cacheKey = "F|${priceText}|$bgColor|${item.isFavorite}|${item.station.isRestricted}|${item.hasDiscount}"
                     val badge = badgeCache.get(cacheKey) ?: createBadgeDrawable(
                         context = context,
                         label = buildString {
                             if (item.isFavorite) append("★ ")
+                            if (item.hasDiscount) append("↓")
                             append(priceText)
                             if (item.station.isRestricted) append(" ·R")
                         },
