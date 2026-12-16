@@ -46,7 +46,7 @@
 - Adapta el cálculo a tu coche indicando tu consumo (**L/100 km**), los litros que vas a repostar y si vas de **Ida y vuelta** o **Desvío / de paso**. Tus datos se guardan automáticamente.
 
 ### 🌙 Cómoda, rápida y privada
-- **Modo día / noche** con un interruptor directo en la barra superior.
+- **Modo día / noche** con un botón directo en la barra superior.
 - **Sin anuncios, sin cuentas y sin rastreo:** funciona incluso en móviles sin Servicios de Google (como **GrapheneOS**).
 - Guarda los datos consultados durante 30 minutos para abrir al instante y funcionar incluso si te quedas sin cobertura, con botón **Actualizar** cuando quieras refrescar precios.
 

@@ -50,8 +50,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -243,26 +241,20 @@ private fun GasoCuencaRoot(
                             tint = MaterialTheme.colorScheme.primary
                         )
                     }
-                    Switch(
-                        checked = isDarkTheme,
-                        onCheckedChange = viewModel::setDarkMode,
-                        modifier = Modifier.scale(0.82f),
-                        thumbContent = {
-                            Icon(
-                                imageVector = if (isDarkTheme) {
-                                    Icons.Rounded.DarkMode
-                                } else {
-                                    Icons.Rounded.LightMode
-                                },
-                                contentDescription = if (isDarkTheme) {
-                                    "Modo noche activado"
-                                } else {
-                                    "Modo día activado"
-                                },
-                                modifier = Modifier.size(SwitchDefaults.IconSize)
-                            )
-                        }
-                    )
+                    IconButton(onClick = { viewModel.setDarkMode(!isDarkTheme) }) {
+                        Icon(
+                            imageVector = if (isDarkTheme) {
+                                Icons.Rounded.LightMode
+                            } else {
+                                Icons.Rounded.DarkMode
+                            },
+                            contentDescription = if (isDarkTheme) {
+                                "Cambiar a modo día"
+                            } else {
+                                "Cambiar a modo noche"
+                            }
+                        )
+                    }
                     IconButton(onClick = { viewModel.setFiltersSheetVisible(true) }) {
                         Icon(
                             imageVector = Icons.Rounded.Tune,
