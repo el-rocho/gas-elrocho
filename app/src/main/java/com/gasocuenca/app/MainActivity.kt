@@ -29,8 +29,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.EvStation
 import androidx.compose.material.icons.rounded.FormatListNumbered
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.LocalGasStation
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tune
@@ -74,11 +76,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.gasocuenca.app.ui.components.EvPowerSelectorBar
+import com.gasocuenca.app.ui.components.EvStationDetailSheet
+import com.gasocuenca.app.ui.components.EvSummaryBar
 import com.gasocuenca.app.ui.components.FilterControlsSheet
 import com.gasocuenca.app.ui.components.FuelSelectorBar
 import com.gasocuenca.app.ui.components.PriceSummaryBar
 import com.gasocuenca.app.ui.components.StationDetailSheet
 import com.gasocuenca.app.ui.screens.CalculatorScreen
+import com.gasocuenca.app.ui.screens.EvMapScreen
+import com.gasocuenca.app.ui.screens.EvRankingScreen
 import com.gasocuenca.app.ui.screens.MapScreen
 import com.gasocuenca.app.ui.screens.TopRankingScreen
 import com.gasocuenca.app.ui.state.GasoCuencaUiState
@@ -220,6 +227,22 @@ private fun GasoCuencaRoot(
                     }
                 },
                 actions = {
+                    // Conmutador compacto solo icono: muestra la opción que se ejecutará al pulsarlo
+                    IconButton(onClick = viewModel::toggleEnergyMode) {
+                        Icon(
+                            imageVector = if (uiState.isEvMode) {
+                                Icons.Rounded.LocalGasStation
+                            } else {
+                                Icons.Rounded.EvStation
+                            },
+                            contentDescription = if (uiState.isEvMode) {
+                                "Cambiar a gasolineras"
+                            } else {
+                                "Cambiar a electrolineras"
+                            },
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
                     Switch(
                         checked = isDarkTheme,
                         onCheckedChange = viewModel::setDarkMode,
@@ -252,8 +275,10 @@ private fun GasoCuencaRoot(
         bottomBar = {
             NavigationBar {
                 MainTab.entries.forEach { tab ->
+                    val tabEnabled = !(uiState.isEvMode && tab == MainTab.CALCULATOR)
                     NavigationBarItem(
                         selected = uiState.activeTab == tab,
+                        enabled = tabEnabled,
                         onClick = { viewModel.selectTab(tab) },
                         icon = {
                             Icon(
@@ -277,30 +302,45 @@ private fun GasoCuencaRoot(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            // Sección superior fija (combustibles, resumen de precios y avisos) siempre por encima del contenido
+            // Sección superior fija (selector rápido, barra resumen y avisos) siempre por encima del contenido
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.background)
                     .zIndex(1f)
             ) {
-                // Selector rápido de combustible siempre accesible
-                FuelSelectorBar(
-                    selectedFuel = uiState.selectedFuel,
-                    onFuelSelected = viewModel::selectFuel
-                )
+                if (uiState.isEvMode) {
+                    EvPowerSelectorBar(
+                        selectedFilter = uiState.evState.selectedPowerFilter,
+                        onFilterSelected = viewModel::selectEvPowerFilter
+                    )
 
-                // Barra resumen de precios (mín, medio, máx) y fecha oficial + actualización
-                PriceSummaryBar(
-                    summary = uiState.priceSummary,
-                    apiDate = uiState.apiDate,
-                    isRefreshing = uiState.isRefreshing,
-                    refreshCooldownSec = uiState.refreshCooldownSec,
-                    onRefreshClick = viewModel::refreshNow,
-                    isCustomApi = uiState.isCustomApiActive
-                )
+                    EvSummaryBar(
+                        summary = uiState.evState.summary,
+                        publicationDate = uiState.evState.publicationDate,
+                        isRefreshing = uiState.evState.isRefreshing,
+                        refreshCooldownSec = uiState.refreshCooldownSec,
+                        onRefreshClick = viewModel::refreshNow
+                    )
+                } else {
+                    // Selector rápido de combustible siempre accesible
+                    FuelSelectorBar(
+                        selectedFuel = uiState.selectedFuel,
+                        onFuelSelected = viewModel::selectFuel
+                    )
 
-                uiState.warningBanner?.let { warning ->
+                    // Barra resumen de precios (mín, medio, máx) y fecha oficial + actualización
+                    PriceSummaryBar(
+                        summary = uiState.priceSummary,
+                        apiDate = uiState.apiDate,
+                        isRefreshing = uiState.isRefreshing,
+                        refreshCooldownSec = uiState.refreshCooldownSec,
+                        onRefreshClick = viewModel::refreshNow,
+                        isCustomApi = uiState.isCustomApiActive
+                    )
+                }
+
+                uiState.activeWarningBanner?.let { warning ->
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -336,8 +376,16 @@ private fun GasoCuencaRoot(
                     .fillMaxWidth()
                     .clipToBounds()
             ) {
+                val activeLoading = if (uiState.isEvMode) uiState.evState.isLoading else uiState.isLoading
+                val activeError = if (uiState.isEvMode) uiState.evState.errorMessage else uiState.errorMessage
+                val activeEmpty = if (uiState.isEvMode) {
+                    uiState.evState.stationsInRadius.isEmpty()
+                } else {
+                    uiState.stationsInRadius.isEmpty()
+                }
+
                 when {
-                    uiState.isLoading -> {
+                    activeLoading -> {
                         Column(
                             modifier = Modifier.fillMaxSize(),
                             verticalArrangement = Arrangement.Center,
@@ -346,13 +394,17 @@ private fun GasoCuencaRoot(
                             CircularProgressIndicator()
                             Spacer(modifier = Modifier.height(12.dp))
                             Text(
-                                text = "Cargando precios de ${uiState.selectedProvince.name}…",
+                                text = if (uiState.isEvMode) {
+                                    "Cargando electrolineras de ${uiState.selectedProvince.name}…"
+                                } else {
+                                    "Cargando precios de ${uiState.selectedProvince.name}…"
+                                },
                                 style = MaterialTheme.typography.bodyLarge
                             )
                         }
                     }
 
-                    uiState.errorMessage != null && uiState.stationsInRadius.isEmpty() -> {
+                    activeError != null && activeEmpty -> {
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -367,7 +419,7 @@ private fun GasoCuencaRoot(
                             )
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
-                                text = uiState.errorMessage ?: "",
+                                text = activeError,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center
@@ -375,6 +427,63 @@ private fun GasoCuencaRoot(
                             Spacer(modifier = Modifier.height(16.dp))
                             Button(onClick = viewModel::retryLoad) {
                                 Text("Reintentar")
+                            }
+                        }
+                    }
+
+                    uiState.isEvMode -> {
+                        when (uiState.activeTab) {
+                            MainTab.MAP -> EvMapScreen(
+                                stations = uiState.evState.stationsInRadius,
+                                referenceLocation = uiState.referenceLocation,
+                                selectedRadius = uiState.selectedRadius,
+                                isLocatingGps = uiState.isLocatingGps,
+                                mapCenterTrigger = uiState.mapCenterTrigger,
+                                onStationClick = viewModel::selectEvStation,
+                                onLongPressMap = { lat, lon ->
+                                    viewModel.setCustomReferencePoint(
+                                        latitude = lat,
+                                        longitude = lon,
+                                        fromMapCenter = false
+                                    )
+                                },
+                                onCenterRadiusAtMapCenter = { lat, lon ->
+                                    viewModel.setCustomReferencePoint(
+                                        latitude = lat,
+                                        longitude = lon,
+                                        fromMapCenter = true
+                                    )
+                                },
+                                onGpsButtonClick = requestOrRefreshGps
+                            )
+
+                            MainTab.TOP_10 -> EvRankingScreen(
+                                displayedStations = uiState.evState.displayedRankingStations,
+                                totalMatchingCount = uiState.evState.filteredRankingStations.size,
+                                sortOrder = uiState.evState.rankingSortOrder,
+                                searchQuery = uiState.evState.searchQuery,
+                                onlyFavorites = uiState.evState.onlyFavorites,
+                                showAll = uiState.evState.showAllRanking,
+                                onSortOrderChange = viewModel::setEvRankingSortOrder,
+                                onSearchQueryChange = viewModel::setEvSearchQuery,
+                                onOnlyFavoritesChange = viewModel::setEvOnlyFavorites,
+                                onToggleShowAll = viewModel::setEvShowAllRanking,
+                                onStationClick = viewModel::selectEvStation,
+                                onToggleFavorite = viewModel::toggleEvFavorite
+                            )
+
+                            MainTab.CALCULATOR -> Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "La calculadora de ahorro es exclusiva para carburantes.",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center
+                                )
                             }
                         }
                     }
@@ -439,24 +548,42 @@ private fun GasoCuencaRoot(
         }
     }
 
-    // Bottom Sheet de ficha de gasolinera
-    uiState.selectedStation?.let { selected ->
-        StationDetailSheet(
-            item = selected,
-            selectedFuel = uiState.selectedFuel,
-            onToggleFavorite = viewModel::toggleFavorite,
-            onCompareInCalculator = viewModel::compareStationInCalculator,
-            onNavigationError = viewModel::showSnackbar,
-            onDismiss = { viewModel.selectStation(null) }
-        )
+    // Bottom Sheet de ficha de gasolinera o electrolinera
+    if (uiState.isEvMode) {
+        uiState.evState.selectedStation?.let { selectedEv ->
+            EvStationDetailSheet(
+                item = selectedEv,
+                hasReveApiKey = uiState.evState.hasReveApiKey,
+                liveReveStatus = uiState.evState.liveReveStatus,
+                onToggleFavorite = viewModel::toggleEvFavorite,
+                onCheckReveLiveStatus = viewModel::fetchReveLiveStatusForSelectedStation,
+                onNavigationError = viewModel::showSnackbar,
+                onDismiss = { viewModel.selectEvStation(null) }
+            )
+        }
+    } else {
+        uiState.selectedStation?.let { selected ->
+            StationDetailSheet(
+                item = selected,
+                selectedFuel = uiState.selectedFuel,
+                onToggleFavorite = viewModel::toggleFavorite,
+                onCompareInCalculator = viewModel::compareStationInCalculator,
+                onNavigationError = viewModel::showSnackbar,
+                onDismiss = { viewModel.selectStation(null) }
+            )
+        }
     }
 
-    // Bottom Sheet de filtros y configuración (provincia, radio, restringidas R, punto de referencia y API)
+    // Bottom Sheet de filtros y configuración
     if (uiState.showFiltersSheet) {
         FilterControlsSheet(
+            energyMode = uiState.energyMode,
             selectedProvince = uiState.selectedProvince,
             selectedRadius = uiState.selectedRadius,
             includeRestricted = uiState.includeRestricted,
+            selectedEvConnectorFilter = uiState.evState.selectedConnectorFilter,
+            onlyEvCardPayment = uiState.evState.onlyCardPayment,
+            reveApiKey = uiState.evState.reveApiKey,
             referenceLocation = uiState.referenceLocation,
             customApiUrl = uiState.customApiUrl,
             customApiHeader = uiState.customApiHeader,
@@ -465,6 +592,9 @@ private fun GasoCuencaRoot(
             onProvinceSelected = viewModel::selectProvince,
             onRadiusSelected = viewModel::selectRadius,
             onIncludeRestrictedChanged = viewModel::setIncludeRestricted,
+            onEvConnectorFilterSelected = viewModel::selectEvConnectorFilter,
+            onOnlyEvCardPaymentChanged = viewModel::setOnlyEvCardPayment,
+            onSaveReveApiKey = viewModel::saveReveApiKey,
             onUseGpsClick = requestOrRefreshGps,
             onResetProvinceCapitalClick = viewModel::resetToProvinceCapital,
             onSaveCustomApi = viewModel::saveCustomApiConfig,

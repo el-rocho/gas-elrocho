@@ -32,6 +32,11 @@
 - Toca cualquier gasolinera para ver todos sus combustibles, dirección, horario (destacando las abiertas **24H**), guardarla como favorita o abrir la ruta en tu app de navegación con **Cómo llegar**.
 - Por defecto muestra solo gasolineras abiertas al público, con opción en ajustes de incluir también estaciones restringidas (**Solo socios / Cooperativa**).
 
+### ⚡ Electrolineras (NAP DGT + complemento Mapa REVE)
+- Alterna en un toque desde el icono superior entre **gasolineras** y **electrolineras** manteniendo tu provincia, radio y punto de referencia.
+- Consulta puntos de recarga oficiales del **NAP DGT / MITERD** (actualizados diariamente y cacheados por provincia durante 24 horas) con filtros por potencia (**Todas**, **Rápida ≥50 kW**, **Ultra ≥150 kW**, **AC ≤22 kW**), tipo de conector (**CCS2**, **Tipo 2**, **CHAdeMO**) y **solo pago con tarjeta**.
+- Accede a la ficha completa de conectores, potencias, horarios, favoritos y navegación, con enlace directo a **Mapa REVE** y consulta opcional en vivo de disponibilidad si configuras tu `x-api-key` en ajustes.
+
 ### 🏆 Top 10 y Favoritas
 - Consulta al instante el ranking de gasolineras de tu zona ordenadas por **Baratas**, **Cercanas** o **Favoritas**.
 - Busca rápidamente por localidad, municipio o marca (por ejemplo, *Repsol*, *Plenoil*, *Ballenoil*…).

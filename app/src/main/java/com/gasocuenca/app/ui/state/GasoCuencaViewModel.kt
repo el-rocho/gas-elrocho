@@ -5,24 +5,37 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.gasocuenca.app.BuildConfig
+import com.gasocuenca.app.data.local.EvStationCacheManager
 import com.gasocuenca.app.data.local.StationCacheManager
 import com.gasocuenca.app.data.local.UserPreferences
 import com.gasocuenca.app.data.local.UserPreferencesStore
 import com.gasocuenca.app.data.remote.AppUpdateCheckResult
 import com.gasocuenca.app.data.remote.AppUpdateChecker
 import com.gasocuenca.app.data.remote.AppUpdateInfo
+import com.gasocuenca.app.data.remote.MapaReveApiClient
 import com.gasocuenca.app.data.remote.MitecoApiClient
+import com.gasocuenca.app.data.remote.NapDgtApiClient
+import com.gasocuenca.app.data.repository.EvStationRepository
 import com.gasocuenca.app.data.repository.FuelStationRepository
 import com.gasocuenca.app.domain.model.CalculatorSettings
+import com.gasocuenca.app.domain.model.EnergyMode
+import com.gasocuenca.app.domain.model.EvConnectorFilter
+import com.gasocuenca.app.domain.model.EvPowerFilter
+import com.gasocuenca.app.domain.model.EvRankingSortOrder
+import com.gasocuenca.app.domain.model.EvStation
+import com.gasocuenca.app.domain.model.EvStationWithMetrics
+import com.gasocuenca.app.domain.model.EvSummary
 import com.gasocuenca.app.domain.model.FuelType
 import com.gasocuenca.app.domain.model.GasStation
 import com.gasocuenca.app.domain.model.LocationSource
 import com.gasocuenca.app.domain.model.RadiusFilter
 import com.gasocuenca.app.domain.model.ReferenceLocation
+import com.gasocuenca.app.domain.model.ReveStationLiveStatus
 import com.gasocuenca.app.domain.model.SavingsComparisonResult
 import com.gasocuenca.app.domain.model.SpanishProvince
 import com.gasocuenca.app.domain.model.StationWithMetrics
 import com.gasocuenca.app.domain.model.TripMode
+import com.gasocuenca.app.domain.util.EvMetricsUtils
 import com.gasocuenca.app.domain.util.GeoUtils
 import com.gasocuenca.app.domain.util.PricePercentileUtils
 import com.gasocuenca.app.domain.util.PriceSummary
@@ -50,7 +63,41 @@ enum class MainTab(val label: String) {
     CALCULATOR("Calculadora")
 }
 
+data class EvUiState(
+    val isLoading: Boolean = false,
+    val isRefreshing: Boolean = false,
+    val errorMessage: String? = null,
+    val warningBanner: String? = null,
+    val publicationDate: String = "",
+    val loadedFromCache: Boolean = false,
+    val selectedPowerFilter: EvPowerFilter = EvPowerFilter.ALL,
+    val selectedConnectorFilter: EvConnectorFilter = EvConnectorFilter.ALL,
+    val onlyCardPayment: Boolean = false,
+    val reveApiKey: String = "",
+    val stationsInRadius: List<EvStationWithMetrics> = emptyList(),
+    val summary: EvSummary? = null,
+    val selectedStationId: String? = null,
+    val rankingSortOrder: EvRankingSortOrder = EvRankingSortOrder.POWER,
+    val searchQuery: String = "",
+    val onlyFavorites: Boolean = false,
+    val showAllRanking: Boolean = false,
+    val filteredRankingStations: List<EvStationWithMetrics> = emptyList(),
+    val liveReveStatus: ReveStationLiveStatus? = null
+) {
+    val selectedStation: EvStationWithMetrics?
+        get() = selectedStationId?.let { id ->
+            stationsInRadius.firstOrNull { it.station.id == id }
+        }
+
+    val displayedRankingStations: List<EvStationWithMetrics>
+        get() = if (showAllRanking) filteredRankingStations else filteredRankingStations.take(10)
+
+    val hasReveApiKey: Boolean
+        get() = reveApiKey.isNotBlank()
+}
+
 data class GasoCuencaUiState(
+    val energyMode: EnergyMode = EnergyMode.FUEL,
     val activeTab: MainTab = MainTab.MAP,
     val isLoading: Boolean = true,
     val isRefreshing: Boolean = false,
@@ -86,6 +133,8 @@ data class GasoCuencaUiState(
     val baselineStationId: String? = null,
     val targetStationId: String? = null,
     val comparisonResult: SavingsComparisonResult? = null,
+    // Electrolineras (NAP DGT + complemento Mapa REVE)
+    val evState: EvUiState = EvUiState(),
     val availableUpdate: AppUpdateInfo? = null,
     val snackbarMessage: String? = null
 ) {
@@ -99,6 +148,12 @@ data class GasoCuencaUiState(
 
     val isCustomApiActive: Boolean
         get() = customApiUrl.isNotBlank()
+
+    val isEvMode: Boolean
+        get() = energyMode == EnergyMode.EV
+
+    val activeWarningBanner: String?
+        get() = if (isEvMode) evState.warningBanner else warningBanner
 
     val locationSummaryLabel: String
         get() {
@@ -115,21 +170,41 @@ data class GasoCuencaUiState(
                 LocationSource.CUSTOM_PIN ->
                     "${selectedProvince.name} · ${referenceLocation.label} · ${selectedRadius.label}"
             }
-            return if (includeRestricted) "$base · +R" else base
+            return if (isEvMode) {
+                buildString {
+                    append(base)
+                    append(" · ⚡")
+                    if (evState.selectedConnectorFilter != EvConnectorFilter.ALL) {
+                        append(" ")
+                        append(evState.selectedConnectorFilter.label)
+                    }
+                    if (evState.onlyCardPayment) {
+                        append(" · Tarjeta")
+                    }
+                }
+            } else {
+                if (includeRestricted) "$base · +R" else base
+            }
         }
 }
 
 class GasoCuencaViewModel(
     private val repository: FuelStationRepository,
+    private val evRepository: EvStationRepository,
     private val preferencesStore: UserPreferencesStore,
     private val locationProvider: DeviceLocationProvider,
     private val updateChecker: AppUpdateChecker = AppUpdateChecker()
 ) : ViewModel() {
 
     private var allRawStations: List<GasStation> = emptyList()
+    private var allRawEvStations: List<EvStation> = emptyList()
+    private var loadedFuelProvinceCode: String? = null
+    private var loadedEvProvinceCode: String? = null
     private var latestPrefs: UserPreferences = UserPreferences()
     private var cooldownJob: Job? = null
     private var provinceLoadJob: Job? = null
+    private var evLoadJob: Job? = null
+    private var reveStatusJob: Job? = null
 
     private val _uiState = MutableStateFlow(
         GasoCuencaUiState(hasLocationPermission = locationProvider.hasLocationPermission())
@@ -157,8 +232,15 @@ class GasoCuencaViewModel(
                     } else {
                         state.referenceLocation
                     }
+                    val adjustedTab = if (prefs.energyMode == EnergyMode.EV && state.activeTab == MainTab.CALCULATOR) {
+                        MainTab.MAP
+                    } else {
+                        state.activeTab
+                    }
                     recomputeDerivedState(
                         state.copy(
+                            energyMode = prefs.energyMode,
+                            activeTab = adjustedTab,
                             selectedFuel = prefs.selectedFuel,
                             selectedRadius = prefs.selectedRadius,
                             selectedProvince = newProvince,
@@ -167,7 +249,13 @@ class GasoCuencaViewModel(
                             darkModeOverride = prefs.darkModeOverride,
                             customApiUrl = prefs.customApiUrl,
                             customApiHeader = prefs.customApiHeader,
-                            calculatorSettings = prefs.calculatorSettings
+                            calculatorSettings = prefs.calculatorSettings,
+                            evState = state.evState.copy(
+                                selectedPowerFilter = prefs.selectedEvPowerFilter,
+                                selectedConnectorFilter = prefs.selectedEvConnectorFilter,
+                                onlyCardPayment = prefs.onlyEvCardPayment,
+                                reveApiKey = prefs.reveApiKey
+                            )
                         )
                     )
                 }
@@ -180,47 +268,45 @@ class GasoCuencaViewModel(
             val initialPrefs = preferencesStore.preferencesFlow.first()
             latestPrefs = initialPrefs
             val initialProvince = initialPrefs.selectedProvince
+            val initialMode = initialPrefs.energyMode
             _uiState.update {
                 it.copy(
-                    isLoading = true,
+                    energyMode = initialMode,
+                    activeTab = if (initialMode == EnergyMode.EV && it.activeTab == MainTab.CALCULATOR) {
+                        MainTab.MAP
+                    } else {
+                        it.activeTab
+                    },
+                    isLoading = initialMode == EnergyMode.FUEL,
                     errorMessage = null,
                     selectedProvince = initialProvince,
                     referenceLocation = ReferenceLocation.forProvinceCapital(initialProvince),
-                    mapCenterTrigger = System.currentTimeMillis()
+                    mapCenterTrigger = System.currentTimeMillis(),
+                    evState = it.evState.copy(
+                        isLoading = initialMode == EnergyMode.EV,
+                        errorMessage = null,
+                        selectedPowerFilter = initialPrefs.selectedEvPowerFilter,
+                        selectedConnectorFilter = initialPrefs.selectedEvConnectorFilter,
+                        onlyCardPayment = initialPrefs.onlyEvCardPayment,
+                        reveApiKey = initialPrefs.reveApiKey
+                    )
                 )
             }
-            runCatching {
-                repository.loadStations(
-                    provinceCode = initialProvince.code,
+
+            if (initialMode == EnergyMode.EV) {
+                loadEvStationsInternal(
+                    province = initialProvince,
                     forceRefresh = false,
-                    customEndpointUrl = initialPrefs.customApiUrl,
-                    customHeader = initialPrefs.customApiHeader
+                    showLoadingSpinner = true
                 )
-            }.onSuccess { result ->
-                allRawStations = result.stations
-                _uiState.update { state ->
-                    recomputeDerivedState(
-                        state.copy(
-                            isLoading = false,
-                            errorMessage = null,
-                            apiDate = result.apiDate,
-                            loadedFromCache = result.loadedFromCache,
-                            warningBanner = if (result.isStaleFallback) {
-                                "Sin conexión a la API. Mostrando última caché guardada."
-                            } else {
-                                null
-                            }
-                        )
-                    )
-                }
-            }.onFailure { error ->
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        errorMessage = error.message
-                            ?: "No se pudieron descargar los precios de gasolineras."
-                    )
-                }
+            } else {
+                loadFuelStationsInternal(
+                    province = initialProvince,
+                    customUrl = initialPrefs.customApiUrl,
+                    customHeader = initialPrefs.customApiHeader,
+                    forceRefresh = false,
+                    showLoadingSpinner = true
+                )
             }
 
             if (locationProvider.hasLocationPermission()) {
@@ -229,13 +315,155 @@ class GasoCuencaViewModel(
         }
     }
 
+    private suspend fun loadFuelStationsInternal(
+        province: SpanishProvince,
+        customUrl: String,
+        customHeader: String,
+        forceRefresh: Boolean,
+        showLoadingSpinner: Boolean
+    ) {
+        if (showLoadingSpinner) {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+        } else {
+            _uiState.update { it.copy(isRefreshing = true, errorMessage = null) }
+        }
+        runCatching {
+            repository.loadStations(
+                provinceCode = province.code,
+                forceRefresh = forceRefresh,
+                customEndpointUrl = customUrl,
+                customHeader = customHeader
+            )
+        }.onSuccess { result ->
+            allRawStations = result.stations
+            loadedFuelProvinceCode = province.code
+            _uiState.update { state ->
+                recomputeDerivedState(
+                    state.copy(
+                        isLoading = false,
+                        isRefreshing = false,
+                        errorMessage = null,
+                        apiDate = result.apiDate,
+                        loadedFromCache = result.loadedFromCache,
+                        warningBanner = if (result.isStaleFallback) {
+                            "Sin conexión a la API. Mostrando última caché guardada."
+                        } else {
+                            null
+                        }
+                    )
+                )
+            }
+        }.onFailure { error ->
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    isRefreshing = false,
+                    errorMessage = if (allRawStations.isEmpty()) {
+                        error.message ?: "No se pudieron descargar los precios de gasolineras."
+                    } else {
+                        null
+                    }
+                )
+            }
+        }
+    }
+
+    private suspend fun loadEvStationsInternal(
+        province: SpanishProvince,
+        forceRefresh: Boolean,
+        showLoadingSpinner: Boolean,
+        nowEpochMs: Long = System.currentTimeMillis()
+    ): Result<com.gasocuenca.app.data.repository.EvStationsLoadResult> {
+        _uiState.update { state ->
+            state.copy(
+                evState = state.evState.copy(
+                    isLoading = showLoadingSpinner && allRawEvStations.isEmpty(),
+                    isRefreshing = !showLoadingSpinner || allRawEvStations.isNotEmpty(),
+                    errorMessage = null
+                )
+            )
+        }
+        val loadResult = runCatching {
+            evRepository.loadStations(
+                provinceCode = province.code,
+                forceRefresh = forceRefresh,
+                nowEpochMs = nowEpochMs
+            )
+        }
+        loadResult.onSuccess { result ->
+            allRawEvStations = result.stations
+            loadedEvProvinceCode = province.code
+            _uiState.update { state ->
+                recomputeDerivedState(
+                    state.copy(
+                        evState = state.evState.copy(
+                            isLoading = false,
+                            isRefreshing = false,
+                            errorMessage = null,
+                            publicationDate = result.publicationDate,
+                            loadedFromCache = result.loadedFromCache,
+                            warningBanner = if (result.isStaleFallback) {
+                                "Sin conexión al NAP DGT. Mostrando última caché guardada."
+                            } else {
+                                null
+                            }
+                        )
+                    )
+                )
+            }
+        }.onFailure { error ->
+            _uiState.update { state ->
+                state.copy(
+                    evState = state.evState.copy(
+                        isLoading = false,
+                        isRefreshing = false,
+                        errorMessage = if (allRawEvStations.isEmpty()) {
+                            error.message ?: "No se pudieron descargar las electrolineras del NAP DGT."
+                        } else {
+                            null
+                        }
+                    )
+                )
+            }
+        }
+        return loadResult
+    }
+
     fun refreshNow() {
         val remaining = calculateCooldownRemainingSec(latestPrefs.lastManualRefreshEpochMs)
         if (remaining > 0) {
             showSnackbar("Espera ${remaining} s antes de volver a actualizar.")
             return
         }
-        if (_uiState.value.isRefreshing) return
+        val currentState = _uiState.value
+        if (currentState.isEvMode) {
+            if (currentState.evState.isRefreshing || currentState.evState.isLoading) return
+            viewModelScope.launch {
+                val now = System.currentTimeMillis()
+                val province = latestPrefs.selectedProvince
+                val loadResult = loadEvStationsInternal(
+                    province = province,
+                    forceRefresh = true,
+                    showLoadingSpinner = false,
+                    nowEpochMs = now
+                )
+                loadResult.onSuccess { result ->
+                    preferencesStore.updateLastManualRefresh(now)
+                    showSnackbar(
+                        if (result.isStaleFallback) {
+                            "No se pudo conectar al NAP DGT. Se mantienen los datos guardados."
+                        } else {
+                            "Electrolineras de ${province.name} actualizadas (${result.stations.size} puntos)."
+                        }
+                    )
+                }.onFailure { error ->
+                    showSnackbar("Error al actualizar electrolineras: ${error.message ?: "comprueba tu conexión"}")
+                }
+            }
+            return
+        }
+
+        if (currentState.isRefreshing) return
 
         viewModelScope.launch {
             _uiState.update { it.copy(isRefreshing = true, errorMessage = null) }
@@ -253,6 +481,7 @@ class GasoCuencaViewModel(
                 )
             }.onSuccess { result ->
                 allRawStations = result.stations
+                loadedFuelProvinceCode = province.code
                 preferencesStore.updateLastManualRefresh(now)
                 _uiState.update { state ->
                     recomputeDerivedState(
@@ -297,10 +526,84 @@ class GasoCuencaViewModel(
     }
 
     fun retryLoad() {
-        loadInitialData()
+        val state = _uiState.value
+        if (state.isEvMode) {
+            evLoadJob?.cancel()
+            evLoadJob = viewModelScope.launch {
+                loadEvStationsInternal(
+                    province = state.selectedProvince,
+                    forceRefresh = false,
+                    showLoadingSpinner = true
+                )
+            }
+        } else {
+            loadInitialData()
+        }
+    }
+
+    fun toggleEnergyMode() {
+        val currentState = _uiState.value
+        val nextMode = currentState.energyMode.toggled()
+        val nextTab = if (nextMode == EnergyMode.EV && currentState.activeTab == MainTab.CALCULATOR) {
+            MainTab.MAP
+        } else {
+            currentState.activeTab
+        }
+
+        reveStatusJob?.cancel()
+        _uiState.update { state ->
+            recomputeDerivedState(
+                state.copy(
+                    energyMode = nextMode,
+                    activeTab = nextTab,
+                    selectedStationId = null,
+                    evState = state.evState.copy(
+                        selectedStationId = null,
+                        liveReveStatus = null
+                    )
+                )
+            )
+        }
+
+        viewModelScope.launch {
+            preferencesStore.updateEnergyMode(nextMode)
+        }
+
+        val province = currentState.selectedProvince
+        if (nextMode == EnergyMode.EV) {
+            if (loadedEvProvinceCode != province.code || allRawEvStations.isEmpty()) {
+                evLoadJob?.cancel()
+                evLoadJob = viewModelScope.launch {
+                    loadEvStationsInternal(
+                        province = province,
+                        forceRefresh = false,
+                        showLoadingSpinner = allRawEvStations.isEmpty()
+                    )
+                }
+            }
+            showSnackbar("Mostrando electrolineras (NAP DGT)")
+        } else {
+            if (loadedFuelProvinceCode != province.code || allRawStations.isEmpty()) {
+                provinceLoadJob?.cancel()
+                provinceLoadJob = viewModelScope.launch {
+                    loadFuelStationsInternal(
+                        province = province,
+                        customUrl = latestPrefs.customApiUrl,
+                        customHeader = latestPrefs.customApiHeader,
+                        forceRefresh = false,
+                        showLoadingSpinner = allRawStations.isEmpty()
+                    )
+                }
+            }
+            showSnackbar("Mostrando gasolineras (MITECO)")
+        }
     }
 
     fun selectTab(tab: MainTab) {
+        if (tab == MainTab.CALCULATOR && _uiState.value.isEvMode) {
+            showSnackbar("La calculadora es exclusiva para carburantes.")
+            return
+        }
         _uiState.update { it.copy(activeTab = tab) }
     }
 
@@ -317,13 +620,21 @@ class GasoCuencaViewModel(
     }
 
     fun selectProvince(province: SpanishProvince) {
-        val previousProvince = _uiState.value.selectedProvince
-        if (province == previousProvince && allRawStations.isNotEmpty()) {
+        val currentState = _uiState.value
+        val previousProvince = currentState.selectedProvince
+        val hasCurrentModeData = if (currentState.isEvMode) {
+            loadedEvProvinceCode == province.code
+        } else {
+            allRawStations.isNotEmpty() && loadedFuelProvinceCode == province.code
+        }
+        if (province == previousProvince && hasCurrentModeData) {
             resetToProvinceCapital()
             return
         }
 
         provinceLoadJob?.cancel()
+        evLoadJob?.cancel()
+        reveStatusJob?.cancel()
         provinceLoadJob = viewModelScope.launch {
             preferencesStore.updateSelectedProvinceCode(province.code)
             val customUrl = latestPrefs.customApiUrl
@@ -335,16 +646,43 @@ class GasoCuencaViewModel(
                         selectedProvince = province,
                         referenceLocation = ReferenceLocation.forProvinceCapital(province),
                         mapCenterTrigger = System.currentTimeMillis(),
-                        isRefreshing = true,
+                        isRefreshing = !state.isEvMode,
                         errorMessage = null,
                         warningBanner = null,
                         selectedStationId = null,
                         baselineStationId = null,
                         targetStationId = null,
                         searchQuery = "",
-                        showAllRanking = false
+                        showAllRanking = false,
+                        evState = state.evState.copy(
+                            isRefreshing = state.isEvMode,
+                            errorMessage = null,
+                            warningBanner = null,
+                            selectedStationId = null,
+                            liveReveStatus = null,
+                            searchQuery = "",
+                            showAllRanking = false
+                        )
                     )
                 )
+            }
+
+            if (_uiState.value.isEvMode) {
+                val evResult = loadEvStationsInternal(
+                    province = province,
+                    forceRefresh = false,
+                    showLoadingSpinner = false
+                )
+                evResult.onSuccess { result ->
+                    showSnackbar(
+                        "Provincia cambiada a ${province.name} (${result.stations.size} electrolineras)."
+                    )
+                }.onFailure { error ->
+                    showSnackbar(
+                        "Error al cargar electrolineras de ${province.name}: ${error.message ?: "comprueba tu conexión"}"
+                    )
+                }
+                return@launch
             }
 
             runCatching {
@@ -356,6 +694,7 @@ class GasoCuencaViewModel(
                 )
             }.onSuccess { result ->
                 allRawStations = result.stations
+                loadedFuelProvinceCode = province.code
                 _uiState.update { state ->
                     recomputeDerivedState(
                         state.copy(
@@ -443,6 +782,7 @@ class GasoCuencaViewModel(
                 )
             }.onSuccess { result ->
                 allRawStations = result.stations
+                loadedFuelProvinceCode = activeProvince.code
                 _uiState.update { state ->
                     recomputeDerivedState(
                         state.copy(
@@ -520,13 +860,25 @@ class GasoCuencaViewModel(
                     activeProvince.capitalLat,
                     activeProvince.capitalLon
                 )
-                val hasNearbyLoadedStation = allRawStations.any { station ->
-                    GeoUtils.haversineKm(
-                        gpsLocation.latitude,
-                        gpsLocation.longitude,
-                        station.latitude,
-                        station.longitude
-                    ) <= 100.0
+                val isEv = _uiState.value.isEvMode
+                val hasNearbyLoadedStation = if (isEv) {
+                    allRawEvStations.any { station ->
+                        GeoUtils.haversineKm(
+                            gpsLocation.latitude,
+                            gpsLocation.longitude,
+                            station.latitude,
+                            station.longitude
+                        ) <= 100.0
+                    }
+                } else {
+                    allRawStations.any { station ->
+                        GeoUtils.haversineKm(
+                            gpsLocation.latitude,
+                            gpsLocation.longitude,
+                            station.latitude,
+                            station.longitude
+                        ) <= 100.0
+                    }
                 }
 
                 // En el centrado silencioso al abrir la app, no desplazamos el mapa si el usuario
@@ -552,9 +904,15 @@ class GasoCuencaViewModel(
                     )
                 }
                 if (!silent) {
-                    if (_uiState.value.stationsInRadius.isEmpty() && distanceToProvinceKm > 150.0) {
+                    val activeStationsEmpty = if (_uiState.value.isEvMode) {
+                        _uiState.value.evState.stationsInRadius.isEmpty()
+                    } else {
+                        _uiState.value.stationsInRadius.isEmpty()
+                    }
+                    if (activeStationsEmpty && distanceToProvinceKm > 150.0) {
+                        val stationWord = if (_uiState.value.isEvMode) "electrolineras" else "gasolineras"
                         showSnackbar(
-                            "Ubicación centrada en tu GPS. Cambia la provincia en Configuración para ver gasolineras de tu zona."
+                            "Ubicación centrada en tu GPS. Cambia la provincia en Configuración para ver $stationWord de tu zona."
                         )
                     } else {
                         showSnackbar("Ubicación centrada en tu GPS actual.")
@@ -606,6 +964,142 @@ class GasoCuencaViewModel(
             )
         }
         showSnackbar("Referencia restablecida a ${province.capitalLabel}.")
+    }
+
+    // --- Electrolineras (EV + complemento Mapa REVE) ---
+    fun selectEvPowerFilter(filter: EvPowerFilter) {
+        viewModelScope.launch {
+            preferencesStore.updateEvPowerFilter(filter)
+        }
+    }
+
+    fun selectEvConnectorFilter(filter: EvConnectorFilter) {
+        viewModelScope.launch {
+            preferencesStore.updateEvConnectorFilter(filter)
+        }
+    }
+
+    fun setOnlyEvCardPayment(onlyCard: Boolean) {
+        viewModelScope.launch {
+            preferencesStore.updateOnlyEvCardPayment(onlyCard)
+        }
+    }
+
+    fun saveReveApiKey(apiKey: String) {
+        val clean = apiKey.trim()
+        viewModelScope.launch {
+            preferencesStore.updateReveApiKey(clean)
+            showSnackbar(
+                if (clean.isEmpty()) {
+                    "API key de Mapa REVE eliminada."
+                } else {
+                    "API key de Mapa REVE guardada. Ya puedes consultar disponibilidad en vivo en cada ficha."
+                }
+            )
+        }
+    }
+
+    fun selectEvStation(stationId: String?) {
+        reveStatusJob?.cancel()
+        _uiState.update { state ->
+            val keepLive = stationId != null && state.evState.liveReveStatus?.stationId == stationId
+            state.copy(
+                evState = state.evState.copy(
+                    selectedStationId = stationId,
+                    liveReveStatus = if (keepLive) state.evState.liveReveStatus else null
+                )
+            )
+        }
+    }
+
+    fun toggleEvFavorite(stationId: String) {
+        viewModelScope.launch {
+            preferencesStore.toggleEvFavorite(stationId)
+        }
+    }
+
+    fun setEvRankingSortOrder(sortOrder: EvRankingSortOrder) {
+        _uiState.update { state ->
+            recomputeDerivedState(
+                state.copy(evState = state.evState.copy(rankingSortOrder = sortOrder))
+            )
+        }
+    }
+
+    fun setEvSearchQuery(query: String) {
+        _uiState.update { state ->
+            recomputeDerivedState(
+                state.copy(evState = state.evState.copy(searchQuery = query, showAllRanking = false))
+            )
+        }
+    }
+
+    fun setEvOnlyFavorites(onlyFavorites: Boolean) {
+        _uiState.update { state ->
+            recomputeDerivedState(
+                state.copy(evState = state.evState.copy(onlyFavorites = onlyFavorites, showAllRanking = false))
+            )
+        }
+    }
+
+    fun setEvShowAllRanking(showAll: Boolean) {
+        _uiState.update { state ->
+            state.copy(evState = state.evState.copy(showAllRanking = showAll))
+        }
+    }
+
+    fun fetchReveLiveStatusForSelectedStation() {
+        val station = _uiState.value.evState.selectedStation?.station ?: return
+        val apiKey = latestPrefs.reveApiKey.trim()
+        if (apiKey.isEmpty()) {
+            showSnackbar("Configura tu API key de Mapa REVE en Filtros para consultar estado en vivo.")
+            return
+        }
+        reveStatusJob?.cancel()
+        reveStatusJob = viewModelScope.launch {
+            _uiState.update { state ->
+                state.copy(
+                    evState = state.evState.copy(
+                        liveReveStatus = ReveStationLiveStatus(
+                            stationId = station.id,
+                            isLoading = true
+                        )
+                    )
+                )
+            }
+            runCatching {
+                evRepository.fetchLiveReveStatuses(
+                    evseIds = station.evseIds,
+                    reveApiKey = apiKey
+                )
+            }.onSuccess { statuses ->
+                _uiState.update { state ->
+                    if (state.evState.selectedStationId != station.id) return@update state
+                    state.copy(
+                        evState = state.evState.copy(
+                            liveReveStatus = ReveStationLiveStatus(
+                                stationId = station.id,
+                                isLoading = false,
+                                evseStatuses = statuses
+                            )
+                        )
+                    )
+                }
+            }.onFailure { error ->
+                _uiState.update { state ->
+                    if (state.evState.selectedStationId != station.id) return@update state
+                    state.copy(
+                        evState = state.evState.copy(
+                            liveReveStatus = ReveStationLiveStatus(
+                                stationId = station.id,
+                                isLoading = false,
+                                errorMessage = error.message ?: "No se pudo consultar Mapa REVE."
+                            )
+                        )
+                    )
+                }
+            }
+        }
     }
 
     // --- Top 10 ---
@@ -826,12 +1320,34 @@ class GasoCuencaViewModel(
         val validSelectedStationId = state.selectedStationId
             ?.takeIf { id -> stationsWithMetrics.any { it.station.id == id } }
 
+        // 4. Derivados de electrolineras (NAP DGT)
+        val evDerived = EvMetricsUtils.computeDerived(
+            rawStations = allRawEvStations,
+            referenceLocation = ref,
+            radiusFilter = state.selectedRadius,
+            powerFilter = state.evState.selectedPowerFilter,
+            connectorFilter = state.evState.selectedConnectorFilter,
+            onlyCardPayment = state.evState.onlyCardPayment,
+            favoriteIds = latestPrefs.favoriteEvStationIds,
+            searchQuery = state.evState.searchQuery,
+            onlyFavorites = state.evState.onlyFavorites,
+            sortOrder = state.evState.rankingSortOrder
+        )
+        val validSelectedEvId = state.evState.selectedStationId
+            ?.takeIf { id -> evDerived.stationsInRadius.any { it.station.id == id } }
+
         return state.copy(
             stationsInRadius = stationsWithMetrics,
             priceSummary = summary,
             selectedStationId = validSelectedStationId,
             filteredRankingStations = rankingFiltered,
-            comparisonResult = comparison
+            comparisonResult = comparison,
+            evState = state.evState.copy(
+                stationsInRadius = evDerived.stationsInRadius,
+                summary = evDerived.summary,
+                selectedStationId = validSelectedEvId,
+                filteredRankingStations = evDerived.filteredRankingStations
+            )
         )
     }
 
@@ -846,9 +1362,14 @@ class GasoCuencaViewModel(
                         apiClient = MitecoApiClient(),
                         cacheManager = StationCacheManager(application.cacheDir)
                     )
+                    val evRepository = EvStationRepository(
+                        napApiClient = NapDgtApiClient(),
+                        cacheManager = EvStationCacheManager(application.cacheDir),
+                        reveApiClient = MapaReveApiClient()
+                    )
                     val prefs = UserPreferencesStore(application)
                     val locationProvider = DeviceLocationProvider(application)
-                    return GasoCuencaViewModel(repository, prefs, locationProvider) as T
+                    return GasoCuencaViewModel(repository, evRepository, prefs, locationProvider) as T
                 }
             }
     }

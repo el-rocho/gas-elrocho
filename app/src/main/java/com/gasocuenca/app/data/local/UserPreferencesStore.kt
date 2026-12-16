@@ -11,6 +11,9 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.gasocuenca.app.domain.model.CalculatorSettings
+import com.gasocuenca.app.domain.model.EnergyMode
+import com.gasocuenca.app.domain.model.EvConnectorFilter
+import com.gasocuenca.app.domain.model.EvPowerFilter
 import com.gasocuenca.app.domain.model.FuelType
 import com.gasocuenca.app.domain.model.RadiusFilter
 import com.gasocuenca.app.domain.model.SpanishProvince
@@ -24,8 +27,13 @@ private val Context.gasoCuencaDataStore: DataStore<Preferences> by preferencesDa
 
 data class UserPreferences(
     val favoriteStationIds: Set<String> = emptySet(),
+    val favoriteEvStationIds: Set<String> = emptySet(),
     val calculatorSettings: CalculatorSettings = CalculatorSettings(),
+    val energyMode: EnergyMode = EnergyMode.FUEL,
     val selectedFuel: FuelType = FuelType.GASOLINA_95_E5,
+    val selectedEvPowerFilter: EvPowerFilter = EvPowerFilter.ALL,
+    val selectedEvConnectorFilter: EvConnectorFilter = EvConnectorFilter.ALL,
+    val onlyEvCardPayment: Boolean = false,
     val selectedRadius: RadiusFilter = RadiusFilter.KM_10,
     val selectedProvinceCode: String = SpanishProvince.DEFAULT.code,
     val includeRestricted: Boolean = false,
@@ -33,7 +41,8 @@ data class UserPreferences(
     val lastUpdateCheckDay: String = "",
     val darkModeOverride: Boolean? = null,
     val customApiUrl: String = "",
-    val customApiHeader: String = ""
+    val customApiHeader: String = "",
+    val reveApiKey: String = ""
 ) {
     val selectedProvince: SpanishProvince
         get() = SpanishProvince.fromCode(selectedProvinceCode)
@@ -43,6 +52,12 @@ class UserPreferencesStore(private val context: Context) {
 
     private object Keys {
         val FAVORITES = stringSetPreferencesKey("favorite_station_ids")
+        val EV_FAVORITES = stringSetPreferencesKey("favorite_ev_station_ids")
+        val ENERGY_MODE = stringPreferencesKey("energy_mode")
+        val EV_POWER_FILTER = stringPreferencesKey("ev_power_filter")
+        val EV_CONNECTOR_FILTER = stringPreferencesKey("ev_connector_filter")
+        val EV_ONLY_CARD_PAYMENT = booleanPreferencesKey("ev_only_card_payment")
+        val REVE_API_KEY = stringPreferencesKey("reve_api_key")
         val CONSUMPTION = doublePreferencesKey("calc_consumption_l_100")
         val LITERS = doublePreferencesKey("calc_liters_to_refuel")
         val TRIP_MODE = stringPreferencesKey("calc_trip_mode")
@@ -76,14 +91,31 @@ class UserPreferencesStore(private val context: Context) {
             ?.let { name -> runCatching { TripMode.valueOf(name) }.getOrNull() }
             ?: TripMode.ROUND_TRIP
 
+        val energyMode = prefs[Keys.ENERGY_MODE]
+            ?.let { name -> runCatching { EnergyMode.valueOf(name) }.getOrNull() }
+            ?: EnergyMode.FUEL
+
+        val evPowerFilter = prefs[Keys.EV_POWER_FILTER]
+            ?.let { name -> runCatching { EvPowerFilter.valueOf(name) }.getOrNull() }
+            ?: EvPowerFilter.ALL
+
+        val evConnectorFilter = prefs[Keys.EV_CONNECTOR_FILTER]
+            ?.let { name -> runCatching { EvConnectorFilter.valueOf(name) }.getOrNull() }
+            ?: EvConnectorFilter.ALL
+
         UserPreferences(
             favoriteStationIds = prefs[Keys.FAVORITES] ?: emptySet(),
+            favoriteEvStationIds = prefs[Keys.EV_FAVORITES] ?: emptySet(),
             calculatorSettings = CalculatorSettings(
                 consumptionLPer100Km = prefs[Keys.CONSUMPTION] ?: 6.5,
                 litersToRefuel = prefs[Keys.LITERS] ?: 45.0,
                 tripMode = tripMode
             ),
+            energyMode = energyMode,
             selectedFuel = fuel,
+            selectedEvPowerFilter = evPowerFilter,
+            selectedEvConnectorFilter = evConnectorFilter,
+            onlyEvCardPayment = prefs[Keys.EV_ONLY_CARD_PAYMENT] ?: false,
             selectedRadius = radius,
             selectedProvinceCode = provinceCode,
             includeRestricted = prefs[Keys.INCLUDE_RESTRICTED] ?: false,
@@ -91,7 +123,8 @@ class UserPreferencesStore(private val context: Context) {
             lastUpdateCheckDay = prefs[Keys.LAST_UPDATE_CHECK_DAY].orEmpty().trim(),
             darkModeOverride = prefs[Keys.DARK_MODE],
             customApiUrl = prefs[Keys.CUSTOM_API_URL].orEmpty().trim(),
-            customApiHeader = prefs[Keys.CUSTOM_API_HEADER].orEmpty().trim()
+            customApiHeader = prefs[Keys.CUSTOM_API_HEADER].orEmpty().trim(),
+            reveApiKey = prefs[Keys.REVE_API_KEY].orEmpty().trim()
         )
     }
 
@@ -102,6 +135,52 @@ class UserPreferencesStore(private val context: Context) {
                 current - stationId
             } else {
                 current + stationId
+            }
+        }
+    }
+
+    suspend fun toggleEvFavorite(stationId: String) {
+        context.gasoCuencaDataStore.edit { prefs ->
+            val current = prefs[Keys.EV_FAVORITES] ?: emptySet()
+            prefs[Keys.EV_FAVORITES] = if (stationId in current) {
+                current - stationId
+            } else {
+                current + stationId
+            }
+        }
+    }
+
+    suspend fun updateEnergyMode(mode: EnergyMode) {
+        context.gasoCuencaDataStore.edit { prefs ->
+            prefs[Keys.ENERGY_MODE] = mode.name
+        }
+    }
+
+    suspend fun updateEvPowerFilter(filter: EvPowerFilter) {
+        context.gasoCuencaDataStore.edit { prefs ->
+            prefs[Keys.EV_POWER_FILTER] = filter.name
+        }
+    }
+
+    suspend fun updateEvConnectorFilter(filter: EvConnectorFilter) {
+        context.gasoCuencaDataStore.edit { prefs ->
+            prefs[Keys.EV_CONNECTOR_FILTER] = filter.name
+        }
+    }
+
+    suspend fun updateOnlyEvCardPayment(onlyCard: Boolean) {
+        context.gasoCuencaDataStore.edit { prefs ->
+            prefs[Keys.EV_ONLY_CARD_PAYMENT] = onlyCard
+        }
+    }
+
+    suspend fun updateReveApiKey(apiKey: String) {
+        val clean = apiKey.trim()
+        context.gasoCuencaDataStore.edit { prefs ->
+            if (clean.isEmpty()) {
+                prefs.remove(Keys.REVE_API_KEY)
+            } else {
+                prefs[Keys.REVE_API_KEY] = clean
             }
         }
     }

@@ -23,6 +23,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudSync
+import androidx.compose.material.icons.rounded.CreditCard
+import androidx.compose.material.icons.rounded.ElectricBolt
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.LocationCity
@@ -57,6 +59,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.gasocuenca.app.data.remote.MitecoApiClient
+import com.gasocuenca.app.domain.model.EnergyMode
+import com.gasocuenca.app.domain.model.EvConnectorFilter
 import com.gasocuenca.app.domain.model.RadiusFilter
 import com.gasocuenca.app.domain.model.ReferenceLocation
 import com.gasocuenca.app.domain.model.SpanishProvince
@@ -65,9 +69,13 @@ import java.util.Locale
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun FilterControlsSheet(
+    energyMode: EnergyMode,
     selectedProvince: SpanishProvince,
     selectedRadius: RadiusFilter,
     includeRestricted: Boolean,
+    selectedEvConnectorFilter: EvConnectorFilter,
+    onlyEvCardPayment: Boolean,
+    reveApiKey: String,
     referenceLocation: ReferenceLocation,
     customApiUrl: String,
     customApiHeader: String,
@@ -76,6 +84,9 @@ fun FilterControlsSheet(
     onProvinceSelected: (SpanishProvince) -> Unit,
     onRadiusSelected: (RadiusFilter) -> Unit,
     onIncludeRestrictedChanged: (Boolean) -> Unit,
+    onEvConnectorFilterSelected: (EvConnectorFilter) -> Unit,
+    onOnlyEvCardPaymentChanged: (Boolean) -> Unit,
+    onSaveReveApiKey: (String) -> Unit,
     onUseGpsClick: () -> Unit,
     onResetProvinceCapitalClick: () -> Unit,
     onSaveCustomApi: (url: String, header: String) -> Unit,
@@ -85,8 +96,10 @@ fun FilterControlsSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showProvinceDialog by remember { mutableStateOf(false) }
     var apiSectionExpanded by remember(customApiUrl) { mutableStateOf(customApiUrl.isNotBlank()) }
+    var reveSectionExpanded by remember(reveApiKey) { mutableStateOf(reveApiKey.isNotBlank()) }
     var apiUrlInput by remember(customApiUrl) { mutableStateOf(customApiUrl) }
     var apiHeaderInput by remember(customApiHeader) { mutableStateOf(customApiHeader) }
+    var reveKeyInput by remember(reveApiKey) { mutableStateOf(reveApiKey) }
     val trimmedUrl = apiUrlInput.trim()
     val urlInvalid = trimmedUrl.isNotEmpty() && !MitecoApiClient.isValidEndpointUrl(trimmedUrl)
 
@@ -202,40 +215,106 @@ fun FilterControlsSheet(
 
             HorizontalDivider()
 
-            // Filtro de acceso P / R
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            if (energyMode == EnergyMode.FUEL) {
+                // Filtro de acceso P / R
                 Row(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Lock,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier.size(22.dp)
-                    )
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "Incluir estaciones restringidas (R)",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            Text(
+                                text = "Solo socios / Cooperativa",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                     Spacer(modifier = Modifier.width(12.dp))
-                    Column {
-                        Text(
-                            text = "Incluir estaciones restringidas (R)",
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        Text(
-                            text = "Solo socios / Cooperativa",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    Switch(
+                        checked = includeRestricted,
+                        onCheckedChange = onIncludeRestrictedChanged
+                    )
+                }
+            } else {
+                // Filtros específicos de electrolineras
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Tipo de conector",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        EvConnectorFilter.entries.forEach { connector ->
+                            FilterChip(
+                                selected = connector == selectedEvConnectorFilter,
+                                onClick = { onEvConnectorFilterSelected(connector) },
+                                label = {
+                                    Text(
+                                        text = connector.label,
+                                        fontWeight = if (connector == selectedEvConnectorFilter) {
+                                            FontWeight.Bold
+                                        } else {
+                                            FontWeight.Normal
+                                        }
+                                    )
+                                }
+                            )
+                        }
                     }
                 }
-                Spacer(modifier = Modifier.width(12.dp))
-                Switch(
-                    checked = includeRestricted,
-                    onCheckedChange = onIncludeRestrictedChanged
-                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CreditCard,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "Solo pago con tarjeta",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            Text(
+                                text = "Estaciones con TPV / contactless sin app obligatoria",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Switch(
+                        checked = onlyEvCardPayment,
+                        onCheckedChange = onOnlyEvCardPaymentChanged
+                    )
+                }
             }
 
             HorizontalDivider()
@@ -303,120 +382,210 @@ fun FilterControlsSheet(
 
             HorizontalDivider()
 
-            // Fuente de datos / API personalizable
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { apiSectionExpanded = !apiSectionExpanded }
-                        .padding(vertical = 2.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+            if (energyMode == EnergyMode.FUEL) {
+                // Fuente de datos / API personalizable (carburantes)
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { apiSectionExpanded = !apiSectionExpanded }
+                            .padding(vertical = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CloudSync,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column {
+                                Text(
+                                    text = "Fuente de datos (API)",
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                                Text(
+                                    text = if (customApiUrl.isNotBlank()) {
+                                        "API personalizada activa"
+                                    } else {
+                                        "Oficial MITECO · ${selectedProvince.name}"
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                         Icon(
-                            imageVector = Icons.Rounded.CloudSync,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
-                            Text(
-                                text = "Fuente de datos (API)",
-                                style = MaterialTheme.typography.titleMedium
-                            )
-                            Text(
-                                text = if (customApiUrl.isNotBlank()) {
-                                    "API personalizada activa"
-                                } else {
-                                    "Oficial MITECO · ${selectedProvince.name}"
-                                },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    Icon(
-                        imageVector = if (apiSectionExpanded) {
-                            Icons.Rounded.ExpandLess
-                        } else {
-                            Icons.Rounded.ExpandMore
-                        },
-                        contentDescription = if (apiSectionExpanded) "Contraer" else "Expandir"
-                    )
-                }
-
-                if (apiSectionExpanded) {
-                    Text(
-                        text = "Por defecto se consulta la fuente de datos oficial MITECO. Si quieres utilizar otra API JSON compatible, puedes configurarla aquí.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    OutlinedTextField(
-                        value = apiUrlInput,
-                        onValueChange = { apiUrlInput = it },
-                        label = { Text("URL de la API (GET JSON)") },
-                        placeholder = {
-                            Text(
-                                text = MitecoApiClient.primaryEndpointForProvince(selectedProvince.code),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        singleLine = true,
-                        isError = urlInvalid,
-                        supportingText = if (urlInvalid) {
-                            { Text("Introduce una URL válida que empiece por https:// o http://") }
-                        } else {
-                            null
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    OutlinedTextField(
-                        value = apiHeaderInput,
-                        onValueChange = { apiHeaderInput = it },
-                        label = { Text("API Key o cabecera HTTP (opcional)") },
-                        placeholder = { Text("X-API-Key: tu_clave o token Bearer") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Button(
-                            onClick = { onSaveCustomApi(apiUrlInput, apiHeaderInput) },
-                            enabled = !isRefreshingApi && !urlInvalid && trimmedUrl.isNotEmpty(),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text(if (isRefreshingApi) "Probando…" else "Guardar y probar")
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                apiUrlInput = ""
-                                apiHeaderInput = ""
-                                onResetCustomApi()
+                            imageVector = if (apiSectionExpanded) {
+                                Icons.Rounded.ExpandLess
+                            } else {
+                                Icons.Rounded.ExpandMore
                             },
-                            enabled = !isRefreshingApi && (customApiUrl.isNotBlank() || apiUrlInput.isNotBlank()),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Usar oficial")
-                        }
+                            contentDescription = if (apiSectionExpanded) "Contraer" else "Expandir"
+                        )
                     }
 
-                    apiConfigError?.let { errorMsg ->
+                    if (apiSectionExpanded) {
                         Text(
-                            text = errorMsg,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.error
+                            text = "Por defecto se consulta la fuente de datos oficial MITECO. Si quieres utilizar otra API JSON compatible, puedes configurarla aquí.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+
+                        OutlinedTextField(
+                            value = apiUrlInput,
+                            onValueChange = { apiUrlInput = it },
+                            label = { Text("URL de la API (GET JSON)") },
+                            placeholder = {
+                                Text(
+                                    text = MitecoApiClient.primaryEndpointForProvince(selectedProvince.code),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            singleLine = true,
+                            isError = urlInvalid,
+                            supportingText = if (urlInvalid) {
+                                { Text("Introduce una URL válida que empiece por https:// o http://") }
+                            } else {
+                                null
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        OutlinedTextField(
+                            value = apiHeaderInput,
+                            onValueChange = { apiHeaderInput = it },
+                            label = { Text("API Key o cabecera HTTP (opcional)") },
+                            placeholder = { Text("X-API-Key: tu_clave o token Bearer") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Button(
+                                onClick = { onSaveCustomApi(apiUrlInput, apiHeaderInput) },
+                                enabled = !isRefreshingApi && !urlInvalid && trimmedUrl.isNotEmpty(),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(if (isRefreshingApi) "Probando…" else "Guardar y probar")
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    apiUrlInput = ""
+                                    apiHeaderInput = ""
+                                    onResetCustomApi()
+                                },
+                                enabled = !isRefreshingApi && (customApiUrl.isNotBlank() || apiUrlInput.isNotBlank()),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Usar oficial")
+                            }
+                        }
+
+                        apiConfigError?.let { errorMsg ->
+                            Text(
+                                text = errorMsg,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                }
+            } else {
+                // Complemento opcional con Mapa REVE (estado en vivo)
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { reveSectionExpanded = !reveSectionExpanded }
+                            .padding(vertical = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ElectricBolt,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column {
+                                Text(
+                                    text = "Mapa REVE (tiempo real opcional)",
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                                Text(
+                                    text = if (reveApiKey.isNotBlank()) {
+                                        "API key configurada · consulta en ficha"
+                                    } else {
+                                        "Catálogo base NAP DGT · ${selectedProvince.name}"
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Icon(
+                            imageVector = if (reveSectionExpanded) {
+                                Icons.Rounded.ExpandLess
+                            } else {
+                                Icons.Rounded.ExpandMore
+                            },
+                            contentDescription = if (reveSectionExpanded) "Contraer" else "Expandir"
+                        )
+                    }
+
+                    if (reveSectionExpanded) {
+                        Text(
+                            text = "El listado filtrado por provincia procede del NAP DGT (abierto, diario). Si dispones de una x-api-key de Mapa REVE (mapareve.es), añádela aquí para consultar disponibilidad en tiempo real bajo demanda en la ficha de cada electrolinera.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        OutlinedTextField(
+                            value = reveKeyInput,
+                            onValueChange = { reveKeyInput = it },
+                            label = { Text("x-api-key de Mapa REVE") },
+                            placeholder = { Text("Introduce tu clave de mapareve.es") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Button(
+                                onClick = { onSaveReveApiKey(reveKeyInput) },
+                                enabled = reveKeyInput.trim().isNotEmpty(),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Guardar clave")
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    reveKeyInput = ""
+                                    onSaveReveApiKey("")
+                                },
+                                enabled = reveApiKey.isNotBlank() || reveKeyInput.isNotBlank(),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Quitar")
+                            }
+                        }
                     }
                 }
             }

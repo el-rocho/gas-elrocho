@@ -90,7 +90,7 @@ jobs:
 
             ## gas-elrocho ${{ steps.meta.outputs.tag }}
 
-            Consulta los precios oficiales de carburantes en **cualquier provincia de España** con mapa interactivo, Top 10 y calculadora de ahorro. Gratis, sin anuncios y compatible con GrapheneOS y Obtainium.
+            Consulta los precios oficiales de carburantes y las **electrolineras disponibles** en **cualquier provincia de España** con mapa interactivo, Top 10 y calculadora de ahorro. Gratis, sin anuncios y compatible con GrapheneOS y Obtainium.
 
             - **Archivo instalable:** `gas-elrocho-${{ steps.meta.outputs.tag }}.apk`
             - **Tipo de firma:** `${{ steps.build.outputs.variant }}`

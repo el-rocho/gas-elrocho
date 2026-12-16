@@ -43,6 +43,11 @@ val PriceCheapGreen = Color(0xFF16A34A)
 val PriceMediumAmber = Color(0xFFD97706)
 val PriceExpensiveRed = Color(0xFFDC2626)
 
+// Semántica de potencia de electrolineras
+val EvUltraFastGreen = Color(0xFF059669)
+val EvFastAmber = Color(0xFFD97706)
+val EvStandardBlue = Color(0xFF0284C7)
+
 val SavingsPositiveBgLight = Color(0xFFDCFCE7)
 val SavingsPositiveBgDark = Color(0xFF14532D)
 val SavingsNegativeBgLight = Color(0xFFFEE2E2)
