@@ -25,12 +25,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.TouchApp
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,7 +44,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -72,16 +69,13 @@ import android.graphics.Color as AndroidColor
 fun MapScreen(
     stations: List<StationWithMetrics>,
     referenceLocation: ReferenceLocation,
-    locationSummaryLabel: String,
     selectedRadius: RadiusFilter,
-    includeRestricted: Boolean,
     isLocatingGps: Boolean,
     mapCenterTrigger: Long,
     onStationClick: (String) -> Unit,
     onLongPressMap: (Double, Double) -> Unit,
     onCenterRadiusAtMapCenter: (Double, Double) -> Unit,
     onGpsButtonClick: () -> Unit,
-    onOpenFiltersClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -254,48 +248,15 @@ fun MapScreen(
             }
         )
 
-        // Etiqueta superior con punto de referencia y radio activo
-        Surface(
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(12.dp),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-            tonalElevation = 4.dp,
-            shadowElevation = 2.dp
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = locationSummaryLabel,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                if (includeRestricted) {
-                    Text(
-                        text = " · +R",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.secondary,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-        }
-
-        // Controles flotantes (Centrar radio aquí + Filtros + GPS)
+        // Controles flotantes del mismo tamaño (Centrar radio aquí + GPS)
         Column(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalAlignment = Alignment.End
         ) {
-            SmallFloatingActionButton(
+            FloatingActionButton(
                 onClick = {
                     val center = mapView.mapCenter
                     currentOnCenterRadiusAtMapCenter(center.latitude, center.longitude)
@@ -306,17 +267,6 @@ fun MapScreen(
                 Icon(
                     imageVector = Icons.Rounded.CenterFocusStrong,
                     contentDescription = "Centrar radio en el centro del mapa"
-                )
-            }
-
-            SmallFloatingActionButton(
-                onClick = onOpenFiltersClick,
-                containerColor = MaterialTheme.colorScheme.surface,
-                contentColor = MaterialTheme.colorScheme.onSurface
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Tune,
-                    contentDescription = "Filtros, provincia y configuración"
                 )
             }
 

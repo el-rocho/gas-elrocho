@@ -154,4 +154,30 @@ class SavingsCalculatorTest {
         val multiFavList = listOf(nearestNonFav, fartherFav, nearerFav)
         assertEquals("ballenoil", SavingsCalculator.resolveDefaultBaseline(multiFavList)?.station?.id)
     }
+
+    @Test
+    fun resolveDefaultTarget_neverMatchesBaselineWhenAlternativesExist() {
+        val cheapest = fakeStation(id = "alcampo", price = 1.529, straightKm = 2.0, isFavorite = true)
+        val secondCheapest = fakeStation(id = "ballenoil", price = 1.549, straightKm = 3.5, isFavorite = false)
+        val expensive = fakeStation(id = "moeve", price = 1.799, straightKm = 1.0, isFavorite = false)
+        val stations = listOf(expensive, cheapest, secondCheapest)
+
+        // Si la habitual no es la más barata, elige la más barata
+        assertEquals(
+            "alcampo",
+            SavingsCalculator.resolveDefaultTarget(stations, baselineStation = expensive)?.station?.id
+        )
+
+        // Si la habitual coincide con la más barata, elige la siguiente más barata
+        assertEquals(
+            "ballenoil",
+            SavingsCalculator.resolveDefaultTarget(stations, baselineStation = cheapest)?.station?.id
+        )
+
+        // Si solo existe una estación en el radio, no falla y devuelve esa misma
+        assertEquals(
+            "alcampo",
+            SavingsCalculator.resolveDefaultTarget(listOf(cheapest), baselineStation = cheapest)?.station?.id
+        )
+    }
 }

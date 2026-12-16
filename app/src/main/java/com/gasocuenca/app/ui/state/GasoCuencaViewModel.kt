@@ -4,9 +4,13 @@ import android.app.Application
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.gasocuenca.app.BuildConfig
 import com.gasocuenca.app.data.local.StationCacheManager
 import com.gasocuenca.app.data.local.UserPreferences
 import com.gasocuenca.app.data.local.UserPreferencesStore
+import com.gasocuenca.app.data.remote.AppUpdateCheckResult
+import com.gasocuenca.app.data.remote.AppUpdateChecker
+import com.gasocuenca.app.data.remote.AppUpdateInfo
 import com.gasocuenca.app.data.remote.MitecoApiClient
 import com.gasocuenca.app.data.repository.FuelStationRepository
 import com.gasocuenca.app.domain.model.CalculatorSettings
@@ -33,6 +37,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 
 enum class RankingSortOrder(val label: String) {
     PRICE("Baratas"),
@@ -81,6 +86,7 @@ data class GasoCuencaUiState(
     val baselineStationId: String? = null,
     val targetStationId: String? = null,
     val comparisonResult: SavingsComparisonResult? = null,
+    val availableUpdate: AppUpdateInfo? = null,
     val snackbarMessage: String? = null
 ) {
     val selectedStation: StationWithMetrics?
@@ -95,25 +101,29 @@ data class GasoCuencaUiState(
         get() = customApiUrl.isNotBlank()
 
     val locationSummaryLabel: String
-        get() = when (referenceLocation.source) {
-            LocationSource.PROVINCE_CAPITAL -> {
-                val baseLabel = if (selectedProvince.capitalName.equals(selectedProvince.name, ignoreCase = true)) {
-                    selectedProvince.capitalLabel
-                } else {
-                    selectedProvince.name
+        get() {
+            val base = when (referenceLocation.source) {
+                LocationSource.PROVINCE_CAPITAL -> {
+                    val baseLabel = if (selectedProvince.capitalName.equals(selectedProvince.name, ignoreCase = true)) {
+                        selectedProvince.capitalLabel
+                    } else {
+                        selectedProvince.name
+                    }
+                    "$baseLabel · ${selectedRadius.label}"
                 }
-                "$baseLabel · ${selectedRadius.label}"
+                LocationSource.GPS,
+                LocationSource.CUSTOM_PIN ->
+                    "${selectedProvince.name} · ${referenceLocation.label} · ${selectedRadius.label}"
             }
-            LocationSource.GPS,
-            LocationSource.CUSTOM_PIN ->
-                "${selectedProvince.name} · ${referenceLocation.label} · ${selectedRadius.label}"
+            return if (includeRestricted) "$base · +R" else base
         }
 }
 
 class GasoCuencaViewModel(
     private val repository: FuelStationRepository,
     private val preferencesStore: UserPreferencesStore,
-    private val locationProvider: DeviceLocationProvider
+    private val locationProvider: DeviceLocationProvider,
+    private val updateChecker: AppUpdateChecker = AppUpdateChecker()
 ) : ViewModel() {
 
     private var allRawStations: List<GasStation> = emptyList()
@@ -129,6 +139,7 @@ class GasoCuencaViewModel(
     init {
         observePreferences()
         loadInitialData()
+        checkForUpdatesOncePerDay()
     }
 
     private fun observePreferences() {
@@ -623,13 +634,46 @@ class GasoCuencaViewModel(
     // --- Calculadora ---
     fun selectBaselineStation(stationId: String?) {
         _uiState.update { state ->
-            recomputeDerivedState(state.copy(baselineStationId = stationId))
+            val adjustedTargetId = if (stationId != null && stationId == state.targetStationId) {
+                null
+            } else {
+                state.targetStationId
+            }
+            recomputeDerivedState(
+                state.copy(
+                    baselineStationId = stationId,
+                    targetStationId = adjustedTargetId
+                )
+            )
         }
     }
 
     fun selectTargetStation(stationId: String?) {
         _uiState.update { state ->
             recomputeDerivedState(state.copy(targetStationId = stationId))
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        _uiState.update { it.copy(availableUpdate = null) }
+    }
+
+    private fun checkForUpdatesOncePerDay() {
+        viewModelScope.launch {
+            val prefs = preferencesStore.preferencesFlow.first()
+            val today = LocalDate.now().toString()
+            if (prefs.lastUpdateCheckDay == today) return@launch
+
+            when (val result = updateChecker.checkForUpdate(BuildConfig.VERSION_NAME)) {
+                is AppUpdateCheckResult.UpdateAvailable -> {
+                    preferencesStore.updateLastUpdateCheckDay(today)
+                    _uiState.update { it.copy(availableUpdate = result.info) }
+                }
+                AppUpdateCheckResult.UpToDate -> {
+                    preferencesStore.updateLastUpdateCheckDay(today)
+                }
+                AppUpdateCheckResult.Failed -> Unit
+            }
         }
     }
 
@@ -750,17 +794,24 @@ class GasoCuencaViewModel(
                 }
             }
 
-        // 3. Calculadora realista: comparar favorita más cercana (o más cercana si no hay favoritas) vs más barata
+        // 3. Calculadora realista: comparar favorita más cercana (o más cercana si no hay favoritas)
+        // vs la más barata distinta de la habitual
         val defaultBaseline = SavingsCalculator.resolveDefaultBaseline(stationsWithMetrics)
-        val cheapestStation = stationsWithMetrics.minByOrNull { it.selectedPrice }
 
         val resolvedBaseline = state.baselineStationId
             ?.let { id -> stationsWithMetrics.firstOrNull { it.station.id == id } }
             ?: defaultBaseline
 
-        val resolvedTarget = state.targetStationId
+        val explicitTarget = state.targetStationId
             ?.let { id -> stationsWithMetrics.firstOrNull { it.station.id == id } }
-            ?: cheapestStation
+            ?.takeIf { target ->
+                resolvedBaseline == null ||
+                    target.station.id != resolvedBaseline.station.id ||
+                    stationsWithMetrics.size <= 1
+            }
+
+        val resolvedTarget = explicitTarget
+            ?: SavingsCalculator.resolveDefaultTarget(stationsWithMetrics, resolvedBaseline)
 
         val comparison = if (resolvedBaseline != null && resolvedTarget != null) {
             SavingsCalculator.calculate(

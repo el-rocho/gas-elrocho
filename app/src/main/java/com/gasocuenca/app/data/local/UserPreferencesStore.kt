@@ -30,6 +30,7 @@ data class UserPreferences(
     val selectedProvinceCode: String = SpanishProvince.DEFAULT.code,
     val includeRestricted: Boolean = false,
     val lastManualRefreshEpochMs: Long = 0L,
+    val lastUpdateCheckDay: String = "",
     val darkModeOverride: Boolean? = null,
     val customApiUrl: String = "",
     val customApiHeader: String = ""
@@ -50,6 +51,7 @@ class UserPreferencesStore(private val context: Context) {
         val SELECTED_PROVINCE_CODE = stringPreferencesKey("selected_province_code")
         val INCLUDE_RESTRICTED = booleanPreferencesKey("include_restricted")
         val LAST_MANUAL_REFRESH = longPreferencesKey("last_manual_refresh_epoch_ms")
+        val LAST_UPDATE_CHECK_DAY = stringPreferencesKey("last_update_check_day")
         val DARK_MODE = booleanPreferencesKey("dark_mode_enabled")
         val CUSTOM_API_URL = stringPreferencesKey("custom_api_url")
         val CUSTOM_API_HEADER = stringPreferencesKey("custom_api_header")
@@ -86,6 +88,7 @@ class UserPreferencesStore(private val context: Context) {
             selectedProvinceCode = provinceCode,
             includeRestricted = prefs[Keys.INCLUDE_RESTRICTED] ?: false,
             lastManualRefreshEpochMs = prefs[Keys.LAST_MANUAL_REFRESH] ?: 0L,
+            lastUpdateCheckDay = prefs[Keys.LAST_UPDATE_CHECK_DAY].orEmpty().trim(),
             darkModeOverride = prefs[Keys.DARK_MODE],
             customApiUrl = prefs[Keys.CUSTOM_API_URL].orEmpty().trim(),
             customApiHeader = prefs[Keys.CUSTOM_API_HEADER].orEmpty().trim()
@@ -157,6 +160,12 @@ class UserPreferencesStore(private val context: Context) {
     suspend fun updateLastManualRefresh(epochMs: Long) {
         context.gasoCuencaDataStore.edit { prefs ->
             prefs[Keys.LAST_MANUAL_REFRESH] = epochMs
+        }
+    }
+
+    suspend fun updateLastUpdateCheckDay(isoDate: String) {
+        context.gasoCuencaDataStore.edit { prefs ->
+            prefs[Keys.LAST_UPDATE_CHECK_DAY] = isoDate.trim()
         }
     }
 

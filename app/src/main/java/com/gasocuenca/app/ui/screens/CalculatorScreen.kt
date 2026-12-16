@@ -53,7 +53,6 @@ import com.gasocuenca.app.domain.model.CalculatorSettings
 import com.gasocuenca.app.domain.model.SavingsComparisonResult
 import com.gasocuenca.app.domain.model.StationWithMetrics
 import com.gasocuenca.app.domain.model.TripMode
-import com.gasocuenca.app.domain.util.GeoUtils
 import com.gasocuenca.app.ui.components.formatDistanceKm
 import com.gasocuenca.app.ui.components.formatEuros
 import com.gasocuenca.app.ui.components.formatFuelPrice
@@ -101,8 +100,13 @@ fun CalculatorScreen(
     val stationsByDistance = remember(stations) {
         stations.sortedBy { it.straightDistanceKm }
     }
-    val stationsByPrice = remember(stations) {
-        stations.sortedBy { it.selectedPrice }
+    val stationsByPrice = remember(stations, result.baselineStation.station.id) {
+        val sorted = stations.sortedWith(
+            compareBy<StationWithMetrics> { it.selectedPrice }
+                .thenBy { it.straightDistanceKm }
+        )
+        val withoutBaseline = sorted.filter { it.station.id != result.baselineStation.station.id }
+        withoutBaseline.ifEmpty { sorted }
     }
     val favoriteStations = remember(stations) {
         stations.filter { it.isFavorite }.sortedBy { it.straightDistanceKm }
@@ -311,7 +315,7 @@ fun CalculatorScreen(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Los kilómetros por carretera se calculan aproximadamente multiplicando la distancia en línea recta por el factor corrector ${String.format(Locale("es", "ES"), "%.2f", GeoUtils.ROAD_DISTANCE_FACTOR)}. Los parámetros se guardan automáticamente.",
+                    text = "Los kilómetros por carretera son aproximados. Los parámetros que se configuren se guardarán automáticamente.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

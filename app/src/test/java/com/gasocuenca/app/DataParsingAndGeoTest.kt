@@ -1,6 +1,7 @@
 package com.gasocuenca.app
 
 import com.gasocuenca.app.data.local.StationCacheManager
+import com.gasocuenca.app.data.remote.AppUpdateChecker
 import com.gasocuenca.app.data.remote.MitecoApiClient
 import com.gasocuenca.app.data.remote.MitecoStationParser
 import com.gasocuenca.app.domain.model.FuelType
@@ -242,5 +243,32 @@ class DataParsingAndGeoTest {
         assertTrue(station.is24Hours)
         assertEquals(1.449, station.priceFor(FuelType.GASOLINA_95_E5)!!, 0.0001)
         assertEquals(1.359, station.priceFor(FuelType.GASOLEO_A)!!, 0.0001)
+    }
+
+    @Test
+    fun appUpdateChecker_comparesSemverAndParsesGitHubReleaseJson() {
+        assertTrue(AppUpdateChecker.isNewerVersion("v1.1.6", "1.1.5"))
+        assertTrue(AppUpdateChecker.isNewerVersion("v1.2.0", "1.1.9"))
+        assertTrue(AppUpdateChecker.isNewerVersion("v1.10.0", "1.2.0"))
+        assertTrue(AppUpdateChecker.isNewerVersion("2.0.0", "1.9.9"))
+        assertFalse(AppUpdateChecker.isNewerVersion("v1.1.5", "1.1.5"))
+        assertFalse(AppUpdateChecker.isNewerVersion("v1.1.4", "1.1.5"))
+        assertFalse(AppUpdateChecker.isNewerVersion("invalid", "1.1.5"))
+
+        val releaseJson = """
+            {
+              "tag_name": "v1.2.0",
+              "html_url": "https://github.com/el-rocho/gas-elrocho/releases/tag/v1.2.0",
+              "draft": false,
+              "prerelease": false
+            }
+        """.trimIndent()
+        val parsed = AppUpdateChecker.parseLatestReleaseJson(releaseJson)
+        assertNotNull(parsed)
+        assertEquals("v1.2.0", parsed!!.latestVersion)
+        assertEquals("https://github.com/el-rocho/gas-elrocho/releases/tag/v1.2.0", parsed.releaseUrl)
+
+        val prereleaseJson = """{"tag_name":"v2.0.0-beta1","prerelease":true}"""
+        assertNull(AppUpdateChecker.parseLatestReleaseJson(prereleaseJson))
     }
 }

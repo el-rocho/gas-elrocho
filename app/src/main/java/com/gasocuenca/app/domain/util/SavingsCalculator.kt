@@ -19,6 +19,23 @@ object SavingsCalculator {
     }
 
     /**
+     * Resuelve la estación alternativa más barata asegurando que nunca coincida con [baselineStation]
+     * (si hay más de una estación disponible, elige la siguiente más barata).
+     */
+    fun resolveDefaultTarget(
+        stations: List<StationWithMetrics>,
+        baselineStation: StationWithMetrics?
+    ): StationWithMetrics? {
+        val sortedByPrice = stations.sortedWith(
+            compareBy<StationWithMetrics> { it.selectedPrice }
+                .thenBy { it.straightDistanceKm }
+        )
+        if (baselineStation == null) return sortedByPrice.firstOrNull()
+        return sortedByPrice.firstOrNull { it.station.id != baselineStation.station.id }
+            ?: sortedByPrice.firstOrNull()
+    }
+
+    /**
      * Calcula si compensa desplazarse a [targetStation] frente a repostar en [baselineStation].
      *
      * Usa la diferencia positiva de distancia desde el punto de referencia (con factor corrector

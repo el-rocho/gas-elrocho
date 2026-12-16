@@ -1,7 +1,9 @@
 package com.gasocuenca.app
 
 import android.Manifest
+import android.content.Intent
 import android.graphics.Color as AndroidColor
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -30,8 +32,10 @@ import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.FormatListNumbered
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -47,6 +51,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -60,6 +65,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -126,6 +132,7 @@ private fun GasoCuencaRoot(
     uiState: GasoCuencaUiState,
     isDarkTheme: Boolean
 ) {
+    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     var askedLocationOnce by rememberSaveable { mutableStateOf(false) }
 
@@ -197,8 +204,10 @@ private fun GasoCuencaRoot(
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
-                                text = "gas-elrocho",
-                                style = MaterialTheme.typography.titleLarge
+                                text = "gas-elrocho v${BuildConfig.VERSION_NAME}",
+                                style = MaterialTheme.typography.titleLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = uiState.locationSummaryLabel,
@@ -375,9 +384,7 @@ private fun GasoCuencaRoot(
                             MainTab.MAP -> MapScreen(
                                 stations = uiState.stationsInRadius,
                                 referenceLocation = uiState.referenceLocation,
-                                locationSummaryLabel = uiState.locationSummaryLabel,
                                 selectedRadius = uiState.selectedRadius,
-                                includeRestricted = uiState.includeRestricted,
                                 isLocatingGps = uiState.isLocatingGps,
                                 mapCenterTrigger = uiState.mapCenterTrigger,
                                 onStationClick = viewModel::selectStation,
@@ -395,8 +402,7 @@ private fun GasoCuencaRoot(
                                         fromMapCenter = true
                                     )
                                 },
-                                onGpsButtonClick = requestOrRefreshGps,
-                                onOpenFiltersClick = { viewModel.setFiltersSheetVisible(true) }
+                                onGpsButtonClick = requestOrRefreshGps
                             )
 
                             MainTab.TOP_10 -> TopRankingScreen(
@@ -464,6 +470,46 @@ private fun GasoCuencaRoot(
             onSaveCustomApi = viewModel::saveCustomApiConfig,
             onResetCustomApi = viewModel::resetCustomApiConfig,
             onDismiss = { viewModel.setFiltersSheetVisible(false) }
+        )
+    }
+
+    // Aviso sencillo de nueva versión (comprobación diaria)
+    uiState.availableUpdate?.let { update ->
+        AlertDialog(
+            onDismissRequest = viewModel::dismissUpdateDialog,
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.SystemUpdate,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            },
+            title = { Text("Nueva versión disponible") },
+            text = {
+                Text(
+                    text = "Ya está disponible gas-elrocho ${update.latestVersion} (actual: v${BuildConfig.VERSION_NAME}).\n\nPuedes actualizar desde Obtainium o descargarla desde GitHub."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.dismissUpdateDialog()
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(update.releaseUrl)).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        runCatching { context.startActivity(intent) }.onFailure {
+                            viewModel.showSnackbar("No se pudo abrir el enlace de descarga.")
+                        }
+                    }
+                ) {
+                    Text("Ver descarga")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::dismissUpdateDialog) {
+                    Text("Más tarde")
+                }
+            }
         )
     }
 }
