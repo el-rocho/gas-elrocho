@@ -3,7 +3,6 @@ package com.gasocuenca.app.data.remote
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
-import okhttp3.Protocol
 import okhttp3.Request
 import java.io.BufferedInputStream
 import java.io.IOException
@@ -40,7 +39,7 @@ class NapDgtApiClient(
             val body = response.body
                 ?: throw IOException("Respuesta vacía del NAP DGT (electrolineras)")
 
-            BufferedInputStream(body.byteStream(), 32 * 1024).use { stream ->
+            BufferedInputStream(body.byteStream(), 64 * 1024).use { stream ->
                 val parsed = NapDatexXmlParser.parseStream(stream)
                 if (parsed.totalStations == 0) {
                     throw IOException("El feed del NAP DGT no devolvió electrolineras válidas.")
@@ -55,7 +54,6 @@ class NapDgtApiClient(
             "https://nap.dgt.es/datex2/v3/miterd/EnergyInfrastructureTablePublication/electrolineras.xml"
 
         fun defaultOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
-            .protocols(listOf(Protocol.HTTP_1_1))
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(45, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)

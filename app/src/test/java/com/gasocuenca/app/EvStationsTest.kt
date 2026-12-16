@@ -24,6 +24,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.StringReader
 
 class EvStationsTest {
 
@@ -242,6 +243,67 @@ class EvStationsTest {
         assertEquals(2, derivedCardCcs.stationsInRadius.size)
         assertEquals("fast-card", derivedCardCcs.filteredRankingStations.first().station.id)
         assertEquals("far-ultra", derivedCardCcs.filteredRankingStations[1].station.id)
+    }
+
+    @Test
+    fun fastXmlScanner_handlesTinyBuffersEntitiesCommentsAndCdata() {
+        val trickyXml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <!-- Comentario previo con <tag> falso -->
+            <d2:payload xmlns:d2="http://datex2.eu/schema/3/d2Payload">
+                <com:publicationTime>2026-12-16T16:45:00+01:00</com:publicationTime>
+                <egi:energyInfrastructureTable id="ELECTROLINERAS">
+                    <egi:energyInfrastructureSite id="SITE-99" version="">
+                        <fac:name><com:values><com:value lang="es">Cargador  Iberdrola &amp;  &#xD3;ptimo</com:value></com:values></fac:name>
+                        <fac:accessibility xsi:nil="true" />
+                        <fac:operatingHours xsi:type="fac:OperatingHoursSpecification" id="Horario habitual" version="">
+                            <fac:label>Lunes (00:00 - 23:59) Martes (00:00 - 23:59) Miercoles (00:00 - 23:59) Jueves (00:00 - 23:59) Viernes (00:00 - 23:59) Sabado (00:00 - 23:59) Domingo (00:00 - 23:59)</fac:label>
+                        </fac:operatingHours>
+                        <fac:locationReference xsi:type="loc:PointLocation">
+                            <loc:facilityLocation>
+                                <locx:address>
+                                    <locx:postcode>16001</locx:postcode>
+                                    <locx:addressLine order="1"><locx:text><com:values><com:value lang="es"><![CDATA[Dirección: C/ Carretería & Plaza Mayor, 1]]></com:value></com:values></locx:text></locx:addressLine>
+                                    <locx:addressLine order="2"><locx:text><com:values><com:value lang="es">Municipio: Cuenca</com:value></com:values></locx:text></locx:addressLine>
+                                    <locx:addressLine order="3"><locx:text><com:values><com:value lang="es">Provincia: Cuenca</com:value></com:values></locx:text></locx:addressLine>
+                                </locx:address>
+                            </loc:facilityLocation>
+                            <loc:coordinatesForDisplay>
+                                <loc:latitude>40.0704</loc:latitude>
+                                <loc:longitude>-2.1374</loc:longitude>
+                            </loc:coordinatesForDisplay>
+                        </fac:locationReference>
+                        <fac:operator id="ES*IBE"><fac:name><com:values><com:value lang="es">Iberdrola   Clientes</com:value></com:values></fac:name></fac:operator>
+                        <egi:energyInfrastructureStation id="SITE-99_1">
+                            <egi:refillPoint id="RP1">
+                                <fac:name><com:values><com:value lang="es">ES*IBE*E999</com:value></com:values></fac:name>
+                                <egi:connector>
+                                    <egi:connectorType>iec62196T2COMBO</egi:connectorType>
+                                    <egi:chargingMode>mode4DC</egi:chargingMode>
+                                    <egi:maxPowerAtSocket>50000.0</egi:maxPowerAtSocket>
+                                </egi:connector>
+                            </egi:refillPoint>
+                        </egi:energyInfrastructureStation>
+                    </egi:energyInfrastructureSite>
+                </egi:energyInfrastructureTable>
+            </d2:payload>
+        """.trimIndent()
+
+        // Usamos el buffer mínimo (64 chars) para forzar decenas de cortes entre tags y atributos
+        val result = NapDatexXmlParser.parseReader(StringReader(trickyXml), bufferSize = 64)
+
+        assertEquals("16/12/2026 16:45", result.publicationDate)
+        val cuenca = result.stationsByProvince["16"]
+        assertNotNull(cuenca)
+        assertEquals(1, cuenca!!.size)
+        val station = cuenca.first()
+        assertEquals("SITE-99", station.id)
+        assertEquals("Cargador Iberdrola & Óptimo", station.name)
+        assertEquals("Iberdrola Clientes", station.operatorName)
+        assertEquals("C/ Carretería & Plaza Mayor, 1", station.address)
+        assertTrue(station.is24Hours)
+        assertEquals(50.0, station.maxPowerKw, 0.01)
+        assertEquals(listOf("ES*IBE*E999"), station.evseIds)
     }
 
     @Test

@@ -65,13 +65,21 @@ class EvStationCacheManager(
     suspend fun saveAllProvinces(
         publicationDate: String,
         stationsByProvince: Map<String, List<EvStation>>,
-        fetchedAtEpochMs: Long = System.currentTimeMillis()
+        fetchedAtEpochMs: Long = System.currentTimeMillis(),
+        priorityProvinceCode: String? = null
     ) = withContext(Dispatchers.IO) {
         evDir.mkdirs()
         val listSerializer = ListSerializer(EvStation.serializer())
         var total = 0
 
-        for (province in SpanishProvince.ALL) {
+        val orderedProvinces = if (priorityProvinceCode != null) {
+            val priority = SpanishProvince.fromCode(priorityProvinceCode)
+            listOf(priority) + SpanishProvince.ALL.filter { it.code != priority.code }
+        } else {
+            SpanishProvince.ALL
+        }
+
+        for (province in orderedProvinces) {
             val list = stationsByProvince[province.code].orEmpty()
             total += list.size
             val encoded = json.encodeToString(listSerializer, list)
