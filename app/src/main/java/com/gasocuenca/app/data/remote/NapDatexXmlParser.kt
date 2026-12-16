@@ -77,6 +77,18 @@ object NapDatexXmlParser {
         }
         if (directMatch != null) return directMatch.code
 
+        // Soporta nombres bilingües con "/" (p. ej. "Valencia/València", "Araba/Álava")
+        if (provinceName.contains("/")) {
+            val slashParts = provinceName.split("/").map { it.trim() }.filter { it.isNotEmpty() }
+            for (part in slashParts) {
+                val partNorm = SpanishProvince.normalizeForSearch(part)
+                SpanishProvince.ALL.firstOrNull { province ->
+                    val pNorm = SpanishProvince.normalizeForSearch(province.name)
+                    pNorm == partNorm || pNorm.contains(partNorm) || province.matchesQuery(partNorm)
+                }?.let { return it.code }
+            }
+        }
+
         // Soporta nombres invertidos oficiales tipo "Balears, Illes", "Coruña, A", "Rioja, La"
         if (provinceName.contains(",")) {
             val parts = provinceName.split(",").map { it.trim() }.filter { it.isNotEmpty() }

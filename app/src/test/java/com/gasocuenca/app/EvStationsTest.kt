@@ -168,6 +168,8 @@ class EvStationsTest {
         assertEquals("15", NapDatexXmlParser.resolveProvinceCode("", "Coruña, A"))
         assertEquals("26", NapDatexXmlParser.resolveProvinceCode("", "Rioja, La"))
         assertEquals("46", NapDatexXmlParser.resolveProvinceCode("", "Valencia/València"))
+        assertEquals("01", NapDatexXmlParser.resolveProvinceCode("", "Araba/Álava"))
+        assertEquals("03", NapDatexXmlParser.resolveProvinceCode("", "Alicante/Alacant"))
     }
 
     @Test
