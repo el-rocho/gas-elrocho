@@ -201,6 +201,7 @@ class GasoCuencaViewModel(
     private var loadedFuelProvinceCode: String? = null
     private var loadedEvProvinceCode: String? = null
     private var latestPrefs: UserPreferences = UserPreferences()
+    private val lastManualRefreshByContext = mutableMapOf<String, Long>()
     private var cooldownJob: Job? = null
     private var provinceLoadJob: Job? = null
     private var evLoadJob: Job? = null
@@ -221,7 +222,6 @@ class GasoCuencaViewModel(
         viewModelScope.launch {
             preferencesStore.preferencesFlow.collectLatest { prefs ->
                 latestPrefs = prefs
-                updateCooldownTimer(prefs.lastManualRefreshEpochMs)
                 _uiState.update { state ->
                     val newProvince = prefs.selectedProvince
                     val syncedReference = if (
@@ -430,17 +430,22 @@ class GasoCuencaViewModel(
     }
 
     fun refreshNow() {
-        val remaining = calculateCooldownRemainingSec(latestPrefs.lastManualRefreshEpochMs)
+        val currentState = _uiState.value
+        val activeMode = currentState.energyMode
+        val province = currentState.selectedProvince
+        val contextKey = cooldownKey(activeMode, province.code)
+        val remaining = calculateCooldownRemainingSec(
+            lastManualRefreshEpochMs = lastManualRefreshByContext[contextKey] ?: 0L,
+            mode = activeMode
+        )
         if (remaining > 0) {
             showSnackbar("Espera ${remaining} s antes de volver a actualizar.")
             return
         }
-        val currentState = _uiState.value
         if (currentState.isEvMode) {
             if (currentState.evState.isRefreshing || currentState.evState.isLoading) return
             viewModelScope.launch {
                 val now = System.currentTimeMillis()
-                val province = latestPrefs.selectedProvince
                 val loadResult = loadEvStationsInternal(
                     province = province,
                     forceRefresh = true,
@@ -448,6 +453,8 @@ class GasoCuencaViewModel(
                     nowEpochMs = now
                 )
                 loadResult.onSuccess { result ->
+                    lastManualRefreshByContext[contextKey] = now
+                    updateCooldownForActiveContext(activeMode, province.code)
                     preferencesStore.updateLastManualRefresh(now)
                     showSnackbar(
                         if (result.isStaleFallback) {
@@ -468,7 +475,6 @@ class GasoCuencaViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isRefreshing = true, errorMessage = null) }
             val now = System.currentTimeMillis()
-            val province = latestPrefs.selectedProvince
             val customUrl = latestPrefs.customApiUrl
             val customHeader = latestPrefs.customApiHeader
             runCatching {
@@ -482,6 +488,8 @@ class GasoCuencaViewModel(
             }.onSuccess { result ->
                 allRawStations = result.stations
                 loadedFuelProvinceCode = province.code
+                lastManualRefreshByContext[contextKey] = now
+                updateCooldownForActiveContext(activeMode, province.code)
                 preferencesStore.updateLastManualRefresh(now)
                 _uiState.update { state ->
                     recomputeDerivedState(
@@ -570,6 +578,7 @@ class GasoCuencaViewModel(
         }
 
         val province = currentState.selectedProvince
+        updateCooldownForActiveContext(nextMode, province.code)
         if (nextMode == EnergyMode.EV) {
             if (loadedEvProvinceCode != province.code || allRawEvStations.isEmpty()) {
                 evLoadJob?.cancel()
@@ -635,6 +644,7 @@ class GasoCuencaViewModel(
         provinceLoadJob?.cancel()
         evLoadJob?.cancel()
         reveStatusJob?.cancel()
+        updateCooldownForActiveContext(currentState.energyMode, province.code)
         provinceLoadJob = viewModelScope.launch {
             preferencesStore.updateSelectedProvinceCode(province.code)
             val customUrl = latestPrefs.customApiUrl
@@ -1211,14 +1221,22 @@ class GasoCuencaViewModel(
         _uiState.update { it.copy(snackbarMessage = null) }
     }
 
-    private fun updateCooldownTimer(lastManualRefreshEpochMs: Long) {
+    private fun cooldownKey(mode: EnergyMode, provinceCode: String): String =
+        "${mode.name}_${provinceCode.trim().padStart(2, '0')}"
+
+    private fun updateCooldownForActiveContext(mode: EnergyMode, provinceCode: String) {
+        val lastMs = lastManualRefreshByContext[cooldownKey(mode, provinceCode)] ?: 0L
+        updateCooldownTimer(lastMs, mode)
+    }
+
+    private fun updateCooldownTimer(lastManualRefreshEpochMs: Long, mode: EnergyMode) {
         cooldownJob?.cancel()
-        val initialRemaining = calculateCooldownRemainingSec(lastManualRefreshEpochMs)
+        val initialRemaining = calculateCooldownRemainingSec(lastManualRefreshEpochMs, mode)
         _uiState.update { it.copy(refreshCooldownSec = initialRemaining) }
         if (initialRemaining > 0) {
             cooldownJob = viewModelScope.launch {
                 while (true) {
-                    val remaining = calculateCooldownRemainingSec(lastManualRefreshEpochMs)
+                    val remaining = calculateCooldownRemainingSec(lastManualRefreshEpochMs, mode)
                     _uiState.update { it.copy(refreshCooldownSec = remaining) }
                     if (remaining <= 0) break
                     delay(1_000L)
@@ -1227,10 +1245,18 @@ class GasoCuencaViewModel(
         }
     }
 
-    private fun calculateCooldownRemainingSec(lastManualRefreshEpochMs: Long): Int {
+    private fun calculateCooldownRemainingSec(
+        lastManualRefreshEpochMs: Long,
+        mode: EnergyMode
+    ): Int {
         if (lastManualRefreshEpochMs <= 0L) return 0
+        val cooldownMs = if (mode == EnergyMode.EV) {
+            EV_MANUAL_REFRESH_COOLDOWN_MS
+        } else {
+            MANUAL_REFRESH_COOLDOWN_MS
+        }
         val elapsedMs = System.currentTimeMillis() - lastManualRefreshEpochMs
-        val remainingMs = MANUAL_REFRESH_COOLDOWN_MS - elapsedMs
+        val remainingMs = cooldownMs - elapsedMs
         return if (remainingMs > 0) ((remainingMs + 999L) / 1000L).toInt() else 0
     }
 
@@ -1352,7 +1378,8 @@ class GasoCuencaViewModel(
     }
 
     companion object {
-        const val MANUAL_REFRESH_COOLDOWN_MS = 2L * 60L * 1000L // 2 minutos
+        const val MANUAL_REFRESH_COOLDOWN_MS = 60L * 1000L // 60 segundos para MITECO
+        const val EV_MANUAL_REFRESH_COOLDOWN_MS = 15L * 1000L // 15 segundos para electrolineras
 
         fun factory(application: Application): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
