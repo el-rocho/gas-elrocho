@@ -2,6 +2,7 @@ package com.gasocuenca.app
 
 import com.gasocuenca.app.data.local.EvStationCacheManager
 import com.gasocuenca.app.data.remote.NapDatexXmlParser
+import com.gasocuenca.app.data.remote.NapDgtApiClient
 import com.gasocuenca.app.domain.model.EnergyMode
 import com.gasocuenca.app.domain.model.EvAuthMethod
 import com.gasocuenca.app.domain.model.EvConnectorFilter
@@ -304,6 +305,36 @@ class EvStationsTest {
         assertTrue(station.is24Hours)
         assertEquals(50.0, station.maxPowerKw, 0.01)
         assertEquals(listOf("ES*IBE*E999"), station.evseIds)
+    }
+
+    @Test
+    fun provinceMirrorJsonParsingAndFreshness_matchSyncScriptSchema() = runTest {
+        val sampleMirrorJson = """
+            {"publicationDate":"16/12/2026 10:16","generatedAtUtc":"2026-12-16T18:52:04Z","provinceCode":"16","stations":[{"id":"2024000402","name":"CU-BETETA-001","operatorName":"IBERDROLA CLIENTES S.A.U","address":"Picazo,0","municipality":"Beteta","provinceCode":"16","postalCode":"16870","schedule":"24 horas (L-D)","is24Hours":true,"latitude":40.57241,"longitude":-2.07737,"connectors":[{"type":"TYPE_2","powerKw":22.0,"isDc":false,"count":2,"voltage":400,"maxCurrent":32}],"evseIds":["ES*IBE*E0001"],"authMethods":["APPS","RFID"],"lastUpdated":"19/01/2024 00:09"}]}
+        """.trimIndent()
+
+        val payload = NapDgtApiClient.parseProvinceMirrorJson(sampleMirrorJson)
+        assertEquals("16/12/2026 10:16", payload.publicationDate)
+        assertEquals("16", payload.provinceCode)
+        assertEquals(1, payload.stations.size)
+        val station = payload.stations.first()
+        assertEquals("CU-BETETA-001", station.name)
+        assertEquals(22.0, station.maxPowerKw, 0.01)
+        assertEquals(2, station.totalSockets)
+        assertEquals(listOf("ES*IBE*E0001"), station.evseIds)
+        assertTrue(station.is24Hours)
+
+        val generatedMs = java.time.Instant.parse("2026-12-16T18:52:04Z").toEpochMilli()
+        assertTrue(NapDgtApiClient.isMirrorFresh("2026-12-16T18:52:04Z", nowEpochMs = generatedMs + 24L * 3600_000L))
+        assertFalse(NapDgtApiClient.isMirrorFresh("2026-12-16T18:52:04Z", nowEpochMs = generatedMs + 49L * 3600_000L))
+
+        val cache = EvStationCacheManager(tempFolder.root)
+        val t0 = 1_700_000_000_000L
+        cache.saveSingleProvince("16", payload.publicationDate, payload.stations, fetchedAtEpochMs = t0)
+        val cached = cache.readProvinceIfValid("16", nowEpochMs = t0 + 10_000L)
+        assertNotNull(cached)
+        assertEquals(1, cached!!.stations.size)
+        assertEquals("CU-BETETA-001", cached.stations.first().name)
     }
 
     @Test

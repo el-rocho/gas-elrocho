@@ -1,5 +1,6 @@
 package com.gasocuenca.app.data.repository
 
+import com.gasocuenca.app.data.local.CachedEvProvincePayload
 import com.gasocuenca.app.data.local.EvStationCacheManager
 import com.gasocuenca.app.data.remote.MapaReveApiClient
 import com.gasocuenca.app.data.remote.NapDgtApiClient
@@ -11,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
 
 data class EvStationsLoadResult(
     val stations: List<EvStation>,
@@ -20,29 +22,21 @@ data class EvStationsLoadResult(
     val fetchedAtEpochMs: Long
 )
 
-private data class MemoryEvSnapshot(
-    val stationsByProvince: Map<String, List<EvStation>>,
-    val publicationDate: String,
-    val fetchedAtEpochMs: Long
-)
-
 class EvStationRepository(
     private val napApiClient: NapDgtApiClient,
     private val cacheManager: EvStationCacheManager,
     private val reveApiClient: MapaReveApiClient = MapaReveApiClient(),
     private val backgroundScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 ) {
-    @Volatile
-    private var memorySnapshot: MemoryEvSnapshot? = null
+    private val memoryByProvince = ConcurrentHashMap<String, CachedEvProvincePayload>()
     private var cachePersistJob: Job? = null
 
     /**
      * Carga las electrolineras de la provincia seleccionada:
-     * 1. Si hay snapshot reciente en memoria (<24h) y no se fuerza refresco, responde en 0 ms.
-     * 2. Si existe caché válida en disco (<24h), lee solo el JSON de la provincia activa (~20 ms).
-     * 3. Si caducó o se fuerza refresco, descarga y parsea en streaming el feed oficial del NAP DGT,
-     *    devuelve al instante la provincia solicitada a la UI y guarda las 52 provincias en disco
-     *    de forma asíncrona en segundo plano sin bloquear la pantalla.
+     * 1. Si no se fuerza refresco y existe caché válida (<24h) en RAM o disco, responde al instante.
+     * 2. Intenta primero la ruta rápida por provincia (~5-110 KB JSON desde la rama `ev-data`, <0,5 s).
+     * 3. Si falla o está desactualizada, recurre automáticamente al XML oficial directo del NAP DGT.
+     * 4. Si no hay red, devuelve la última caché disponible (aunque caducada) como respaldo offline.
      */
     suspend fun loadStations(
         provinceCode: String = SpanishProvince.DEFAULT.code,
@@ -53,14 +47,14 @@ class EvStationRepository(
         val normalizedCode = SpanishProvince.fromCode(provinceCode).code
 
         if (!forceRefresh) {
-            val snapshot = memorySnapshot
-            if (snapshot != null && (nowEpochMs - snapshot.fetchedAtEpochMs) in 0..EvStationCacheManager.DEFAULT_CACHE_TTL_MS) {
+            val inMemory = memoryByProvince[normalizedCode]
+            if (inMemory != null && (nowEpochMs - inMemory.fetchedAtEpochMs) in 0..EvStationCacheManager.DEFAULT_CACHE_TTL_MS) {
                 return EvStationsLoadResult(
-                    stations = snapshot.stationsByProvince[normalizedCode].orEmpty(),
-                    publicationDate = snapshot.publicationDate,
+                    stations = inMemory.stations,
+                    publicationDate = inMemory.publicationDate,
                     loadedFromCache = true,
                     isStaleFallback = false,
-                    fetchedAtEpochMs = snapshot.fetchedAtEpochMs
+                    fetchedAtEpochMs = inMemory.fetchedAtEpochMs
                 )
             }
 
@@ -69,6 +63,7 @@ class EvStationRepository(
                 nowEpochMs = nowEpochMs
             )
             if (validCache != null) {
+                memoryByProvince[normalizedCode] = validCache
                 return EvStationsLoadResult(
                     stations = validCache.stations,
                     publicationDate = validCache.publicationDate,
@@ -79,16 +74,48 @@ class EvStationRepository(
             }
         }
 
-        return try {
-            val parsed = napApiClient.fetchAndParseAllSpain()
-            memorySnapshot = MemoryEvSnapshot(
-                stationsByProvince = parsed.stationsByProvince,
-                publicationDate = parsed.publicationDate,
+        // 1. Ruta rápida: JSON compacto por provincia (~5-110 KB)
+        val fastMirrorResult = runCatching {
+            napApiClient.fetchProvinceFastJson(
+                provinceCode = normalizedCode,
+                nowEpochMs = nowEpochMs
+            )
+        }.getOrNull()
+
+        if (fastMirrorResult != null) {
+            val payload = CachedEvProvincePayload(
+                stations = fastMirrorResult.stations,
+                publicationDate = fastMirrorResult.publicationDate,
                 fetchedAtEpochMs = nowEpochMs
             )
+            memoryByProvince[normalizedCode] = payload
+            cacheManager.saveSingleProvince(
+                provinceCode = normalizedCode,
+                publicationDate = fastMirrorResult.publicationDate,
+                stations = fastMirrorResult.stations,
+                fetchedAtEpochMs = nowEpochMs
+            )
+            return EvStationsLoadResult(
+                stations = fastMirrorResult.stations,
+                publicationDate = fastMirrorResult.publicationDate,
+                loadedFromCache = false,
+                isStaleFallback = false,
+                fetchedAtEpochMs = nowEpochMs
+            )
+        }
 
-            // Guardamos la caché particionada de las 52 provincias en segundo plano
-            // para no bloquear el renderizado de la provincia activa en la UI.
+        // 2. Fallback automático: XML oficial completo directo de nap.dgt.es
+        return try {
+            val parsed = napApiClient.fetchAndParseAllSpain()
+            for (province in SpanishProvince.ALL) {
+                val list = parsed.stationsByProvince[province.code].orEmpty()
+                memoryByProvince[province.code] = CachedEvProvincePayload(
+                    stations = list,
+                    publicationDate = parsed.publicationDate,
+                    fetchedAtEpochMs = nowEpochMs
+                )
+            }
+
             cachePersistJob?.cancel()
             cachePersistJob = backgroundScope.launch {
                 runCatching {
@@ -111,14 +138,14 @@ class EvStationRepository(
             )
         } catch (networkError: Exception) {
             if (allowStaleFallback) {
-                val snapshot = memorySnapshot
-                if (snapshot != null) {
+                val inMemory = memoryByProvince[normalizedCode]
+                if (inMemory != null) {
                     return EvStationsLoadResult(
-                        stations = snapshot.stationsByProvince[normalizedCode].orEmpty(),
-                        publicationDate = snapshot.publicationDate,
+                        stations = inMemory.stations,
+                        publicationDate = inMemory.publicationDate,
                         loadedFromCache = true,
                         isStaleFallback = true,
-                        fetchedAtEpochMs = snapshot.fetchedAtEpochMs
+                        fetchedAtEpochMs = inMemory.fetchedAtEpochMs
                     )
                 }
                 val stale = cacheManager.readProvinceAny(normalizedCode)

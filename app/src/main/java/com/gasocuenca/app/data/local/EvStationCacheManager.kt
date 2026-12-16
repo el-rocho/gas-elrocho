@@ -23,17 +23,17 @@ data class CachedEvProvincePayload(
 )
 
 /**
- * Caché local particionada por provincia para electrolineras del NAP DGT.
+ * Caché local por provincia para electrolineras del NAP DGT (TTL 24 horas).
  *
- * Una única descarga diaria (TTL 24h) genera 52 archivos JSON ligeros (uno por provincia),
- * permitiendo cambiar de provincia en milisegundos y sin consumir datos adicionales.
+ * Soporta tanto guardado instantáneo de una sola provincia (desde el mirror JSON rápido)
+ * como guardado masivo de las 52 provincias (cuando se usa el fallback XML directo de nap.dgt.es).
  */
 class EvStationCacheManager(
     cacheDir: File,
     private val ttlMs: Long = DEFAULT_CACHE_TTL_MS
 ) {
     private val evDir: File = File(cacheDir, "ev_cache")
-    private val metaFile: File = File(evDir, "ev_cache_meta.json")
+    private val globalMetaFile: File = File(evDir, "ev_cache_meta.json")
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -45,11 +45,16 @@ class EvStationCacheManager(
         return File(evDir, "ev_province_$code.json")
     }
 
+    private fun provinceMetaFileFor(provinceCode: String): File {
+        val code = SpanishProvince.fromCode(provinceCode).code
+        return File(evDir, "ev_province_$code.meta.json")
+    }
+
     suspend fun readProvinceIfValid(
         provinceCode: String,
         nowEpochMs: Long = System.currentTimeMillis()
     ): CachedEvProvincePayload? = withContext(Dispatchers.IO) {
-        val meta = readMeta() ?: return@withContext null
+        val meta = readBestMetaFor(provinceCode) ?: return@withContext null
         val ageMs = nowEpochMs - meta.fetchedAtEpochMs
         if (ageMs !in 0..ttlMs) return@withContext null
         readProvinceWithMeta(provinceCode, meta)
@@ -58,8 +63,27 @@ class EvStationCacheManager(
     suspend fun readProvinceAny(
         provinceCode: String
     ): CachedEvProvincePayload? = withContext(Dispatchers.IO) {
-        val meta = readMeta() ?: return@withContext null
+        val meta = readBestMetaFor(provinceCode) ?: return@withContext null
         readProvinceWithMeta(provinceCode, meta)
+    }
+
+    suspend fun saveSingleProvince(
+        provinceCode: String,
+        publicationDate: String,
+        stations: List<EvStation>,
+        fetchedAtEpochMs: Long = System.currentTimeMillis()
+    ) = withContext(Dispatchers.IO) {
+        evDir.mkdirs()
+        val listSerializer = ListSerializer(EvStation.serializer())
+        val encoded = json.encodeToString(listSerializer, stations)
+        writeAtomic(provinceFileFor(provinceCode), encoded)
+
+        val meta = EvCacheMeta(
+            publicationDate = publicationDate,
+            fetchedAtEpochMs = fetchedAtEpochMs,
+            totalStations = stations.size
+        )
+        writeAtomic(provinceMetaFileFor(provinceCode), json.encodeToString(EvCacheMeta.serializer(), meta))
     }
 
     suspend fun saveAllProvinces(
@@ -91,13 +115,24 @@ class EvStationCacheManager(
             fetchedAtEpochMs = fetchedAtEpochMs,
             totalStations = total
         )
-        writeAtomic(metaFile, json.encodeToString(EvCacheMeta.serializer(), meta))
+        writeAtomic(globalMetaFile, json.encodeToString(EvCacheMeta.serializer(), meta))
     }
 
-    private fun readMeta(): EvCacheMeta? {
-        if (!metaFile.exists()) return null
+    private fun readBestMetaFor(provinceCode: String): EvCacheMeta? {
+        val provinceMeta = readMetaFile(provinceMetaFileFor(provinceCode))
+        val globalMeta = readMetaFile(globalMetaFile)
+        return when {
+            provinceMeta != null && globalMeta != null ->
+                if (provinceMeta.fetchedAtEpochMs >= globalMeta.fetchedAtEpochMs) provinceMeta else globalMeta
+            provinceMeta != null -> provinceMeta
+            else -> globalMeta
+        }
+    }
+
+    private fun readMetaFile(file: File): EvCacheMeta? {
+        if (!file.exists()) return null
         return runCatching {
-            val raw = metaFile.readText()
+            val raw = file.readText()
             if (raw.isBlank()) return null
             json.decodeFromString(EvCacheMeta.serializer(), raw)
         }.getOrNull()

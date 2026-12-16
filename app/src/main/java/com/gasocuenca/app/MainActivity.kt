@@ -404,7 +404,7 @@ private fun GasoCuencaRoot(
                             if (uiState.isEvMode) {
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "Descarga única del catálogo oficial NAP DGT (caché 24 h)",
+                                    text = "Consultando catálogo oficial NAP DGT…",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

@@ -1,0 +1,46 @@
+name: Sync EV Stations Data (NAP DGT)
+
+on:
+  schedule:
+    # Dos veces al día tras la publicación diaria del NAP DGT (~10:15 CET)
+    - cron: '30 10 * * *'
+    - cron: '30 19 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-ev-data
+  cancel-in-progress: true
+
+jobs:
+  sync-ev-data:
+    name: Descargar y particionar electrolineras por provincia
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout rama principal
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Generar JSON compactos por provincia desde NAP DGT
+        run: |
+          mkdir -p /tmp/ev-data-out
+          python3 scripts/sync_ev_data.py --output-dir /tmp/ev-data-out
+          ls -lh /tmp/ev-data-out/meta.json /tmp/ev-data-out/provinces/16.json /tmp/ev-data-out/provinces/28.json
+
+      - name: Publicar en rama dedicada ev-data (commit único sin historial inflado)
+        run: |
+          cd /tmp/ev-data-out
+          git init -b ev-data
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Sync EV data from NAP DGT ($(date -u '+%Y-%m-%d %H:%M UTC'))"
+          git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
+          git push --force origin ev-data
