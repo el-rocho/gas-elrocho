@@ -70,38 +70,41 @@ object NapDatexXmlParser {
             }
         }
         if (provinceName.isBlank()) return null
-        val normalized = SpanishProvince.normalizeForSearch(provinceName)
-        val directMatch = SpanishProvince.ALL.firstOrNull { province ->
-            val pNorm = SpanishProvince.normalizeForSearch(province.name)
-            pNorm == normalized || pNorm.contains(normalized) || normalized.contains(pNorm)
-        }
-        if (directMatch != null) return directMatch.code
 
-        // Soporta nombres bilingües con "/" (p. ej. "Valencia/València", "Araba/Álava")
-        if (provinceName.contains("/")) {
-            val slashParts = provinceName.split("/").map { it.trim() }.filter { it.isNotEmpty() }
-            for (part in slashParts) {
-                val partNorm = SpanishProvince.normalizeForSearch(part)
-                SpanishProvince.ALL.firstOrNull { province ->
-                    val pNorm = SpanishProvince.normalizeForSearch(province.name)
-                    pNorm == partNorm || pNorm.contains(partNorm) || province.matchesQuery(partNorm)
-                }?.let { return it.code }
+        val candidates = buildList {
+            val trimmed = provinceName.trim()
+            add(trimmed)
+            // Soporta nombres bilingües con "/" (p. ej. "Valencia/València", "Araba/Álava")
+            if (trimmed.contains("/")) {
+                trimmed.split("/").map { it.trim() }.filter { it.isNotEmpty() }.forEach { add(it) }
             }
-        }
-
-        // Soporta nombres invertidos oficiales tipo "Balears, Illes", "Coruña, A", "Rioja, La"
-        if (provinceName.contains(",")) {
-            val parts = provinceName.split(",").map { it.trim() }.filter { it.isNotEmpty() }
-            if (parts.size == 2) {
-                val reordered = SpanishProvince.normalizeForSearch("${parts[1]} ${parts[0]}")
-                SpanishProvince.ALL.firstOrNull { province ->
-                    SpanishProvince.normalizeForSearch(province.name) == reordered ||
-                        province.matchesQuery(reordered)
-                }?.let { return it.code }
+            // Soporta nombres invertidos oficiales tipo "Balears, Illes", "Coruña, A", "Rioja, La"
+            if (trimmed.contains(",")) {
+                val parts = trimmed.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+                if (parts.size == 2) {
+                    add("${parts[1]} ${parts[0]}")
+                }
             }
+        }.map { SpanishProvince.normalizeForSearch(it) }.distinct()
+
+        // 1. Coincidencia exacta contra nombre oficial o cualquiera de sus variantes separadas por "/"
+        for (candidate in candidates) {
+            SpanishProvince.ALL.firstOrNull { province ->
+                val nameNorm = SpanishProvince.normalizeForSearch(province.name)
+                if (nameNorm == candidate) return@firstOrNull true
+                nameNorm.split("/").any { it.trim() == candidate }
+            }?.let { return it.code }
         }
 
-        return SpanishProvince.ALL.firstOrNull { it.matchesQuery(normalized) }?.code
+        // 2. Respaldo por inclusión solo sobre el nombre oficial de provincia (nunca sobre comunidad autónoma)
+        for (candidate in candidates) {
+            SpanishProvince.ALL.firstOrNull { province ->
+                val nameNorm = SpanishProvince.normalizeForSearch(province.name)
+                nameNorm.contains(candidate) || candidate.contains(nameNorm)
+            }?.let { return it.code }
+        }
+
+        return null
     }
 
     private data class RawConnector(
