@@ -30,7 +30,7 @@
 ### ⛽ Precios oficiales, combustibles y descuentos
 - Consulta en tiempo real los precios oficiales publicados por el Ministerio (MITECO) para **Gasolina 95 E5**, **Gasolina 98 E5**, **Gasóleo A (Diésel)** y **Gasóleo Premium**.
 - **Descuentos por marca y descuento general:** configura en ajustes (o desde la ficha de cualquier estación) tus descuentos en **cént./L** o **%** (Repsol/Waylet, Moeve/Cepsa, BP, Shell/DISA, Galp, Carrefour, cooperativas locales…), diferenciando **Descuento directo** frente a **Saldo fidelización**, importes específicos en Premium y un **descuento general** acumulable o no para tarjetas bancarias.
-- Toca cualquier gasolinera para ver todos sus combustibles (precio final y precio oficial del tótem), dirección, horario (destacando las abiertas **24H**), guardarla como favorita o abrir la ruta en tu app de navegación con **Cómo llegar**.
+- Toca cualquier gasolinera para ver todos sus combustibles (precio final y precio oficial), dirección, horario (destacando las abiertas **24H**), guardarla como favorita o abrir la ruta en tu app de navegación con **Cómo llegar**.
 - Por defecto muestra solo gasolineras abiertas al público, con opción en ajustes de incluir también estaciones restringidas (**Solo socios / Cooperativa**).
 
 ### ⚡ Electrolineras (NAP DGT + complemento Mapa REVE)

@@ -310,7 +310,7 @@ fun StationDetailSheet(
                                 )
                                 if (fuelDiscount != null) {
                                     Text(
-                                        text = "Tótem: ${formatFuelPrice(officialPrice)}",
+                                        text = "Oficial: ${formatFuelPrice(officialPrice)}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         textDecoration = TextDecoration.LineThrough

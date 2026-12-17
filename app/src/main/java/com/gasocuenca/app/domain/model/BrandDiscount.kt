@@ -31,7 +31,7 @@ enum class DiscountSettlementType(
     LOYALTY_BALANCE(
         shortLabel = "Saldo",
         displayLabel = "Saldo fidelización",
-        helperText = "Se acumula en app, cheque ahorro o cashback."
+        helperText = "Descuento acumulable"
     )
 }
 

@@ -151,7 +151,7 @@ fun BrandDiscountsSheet(
                     style = MaterialTheme.typography.titleLarge
                 )
                 Text(
-                    text = "Se reflejan en mapa, Top 10 y calculadora. El precio oficial del tótem siempre sigue visible en cada ficha.",
+                    text = "Se reflejan en las tres pestañas. El precio oficial seguirá visible en cada ficha",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -199,93 +199,87 @@ fun BrandDiscountsSheet(
                 }
             }
 
-            // Bloque de descuento global (todas las gasolineras)
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "Descuento general (todas las gasolineras)",
-                    style = MaterialTheme.typography.titleMedium
+            // Tarjeta de descuento general (todas las gasolineras)
+            val global = config.globalDiscount
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { editorTarget = DiscountEditorTarget.Global(global) },
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
                 )
-                val global = config.globalDiscount
-                Surface(
+            ) {
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { editorTarget = DiscountEditorTarget.Global(global) },
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
-                    border = BorderStroke(
-                        width = 1.dp,
-                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
-                    )
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.weight(1f),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.CreditCard,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                if (global.isConfigured) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Text(
-                                            text = global.note.ifBlank { "Todas las marcas" },
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false)
-                                        )
-                                        SettlementTypeBadge(settlementType = global.settlementType)
-                                    }
+                        Icon(
+                            imageVector = Icons.Rounded.CreditCard,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            if (global.isConfigured) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
                                     Text(
-                                        text = "${formatDiscountValue(global.unit, global.value)} · ${
-                                            if (global.stackWithBrandDiscount) "Acumulable" else "Solo sin dto. de marca"
-                                        }",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                } else {
-                                    Text(
-                                        text = "Añadir descuento general",
+                                        text = global.note.ifBlank { "Todas las marcas" },
                                         style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Medium
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
                                     )
-                                    Text(
-                                        text = "Opcional · ej. tarjeta bancaria con % o cént./L en cualquier estación",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                    SettlementTypeBadge(settlementType = global.settlementType)
                                 }
+                                Text(
+                                    text = "${formatDiscountValue(global.unit, global.value)} · ${
+                                        if (global.stackWithBrandDiscount) "Acumulable" else "Solo sin dto. de marca"
+                                    }",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else {
+                                Text(
+                                    text = "Añadir descuento general",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    text = "Se aplica a cualquier estación",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                         }
-                        if (global.isConfigured) {
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Switch(
-                                checked = global.enabled,
-                                onCheckedChange = onToggleGlobalDiscount
-                            )
-                        } else {
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Icon(
-                                imageVector = Icons.Rounded.Add,
-                                contentDescription = "Configurar descuento general",
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
+                    }
+                    if (global.isConfigured) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Switch(
+                            checked = global.enabled,
+                            onCheckedChange = onToggleGlobalDiscount
+                        )
+                    } else {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = "Configurar descuento general",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
                     }
                 }
             }
@@ -532,19 +526,15 @@ fun DiscountRuleEditorDialog(
     val showCentsMagnitudeHint = selectedUnit == DiscountUnit.CENTS_PER_LITER &&
         parsedValue != null && parsedValue > 0.0 && parsedValue < 1.0
 
-    val presets = remember(selectedUnit) {
+    val presets = remember(selectedUnit, isGlobal) {
         when (selectedUnit) {
-            DiscountUnit.CENTS_PER_LITER -> listOf(3.0, 5.0, 10.0, 15.0, 20.0, 30.0)
-            DiscountUnit.PERCENTAGE -> listOf(2.0, 3.0, 5.0, 8.0, 10.0)
+            DiscountUnit.CENTS_PER_LITER -> if (isGlobal) {
+                listOf(3.0, 5.0, 10.0, 15.0)
+            } else {
+                listOf(3.0, 5.0, 10.0, 15.0, 20.0, 30.0)
+            }
+            DiscountUnit.PERCENTAGE -> listOf(2.0, 3.0, 5.0, 8.0)
         }
-    }
-
-    val sampleOfficialPrice = 1.600
-    val previewDiscountEur = parsedValue
-        ?.takeIf { it > 0.0 }
-        ?.let { DiscountEngine.calculateDiscountEurPerLiter(sampleOfficialPrice, selectedUnit, it) }
-    val previewFinalPrice = previewDiscountEur?.let {
-        (sampleOfficialPrice - it).coerceAtLeast(DiscountEngine.MIN_FINAL_PRICE_EUR)
     }
 
     AlertDialog(
@@ -688,21 +678,6 @@ fun DiscountRuleEditorDialog(
                             )
                         }
                     }
-
-                    if (previewDiscountEur != null && previewFinalPrice != null) {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = "Ejemplo a ${formatFuelPrice(sampleOfficialPrice)} → ${formatFuelPrice(previewFinalPrice)} (${formatDiscountEurPerLiter(previewDiscountEur)})",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
-                            )
-                        }
-                    }
                 }
 
                 // Modalidad explícita: Directo vs Saldo fidelización
@@ -737,7 +712,7 @@ fun DiscountRuleEditorDialog(
                 }
 
                 if (isGlobal) {
-                    // Opción de acumulación con marcas
+                    // Opción de compatibilidad con otros descuentos
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
@@ -750,22 +725,12 @@ fun DiscountRuleEditorDialog(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Acumular con descuentos de marca",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    text = if (stackWithBrand) {
-                                        "Se suma al descuento que tengas en la marca."
-                                    } else {
-                                        "Solo aplica en marcas sin descuento propio."
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                            Text(
+                                text = "Compatible con otros descuentos",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f)
+                            )
                             Spacer(modifier = Modifier.width(8.dp))
                             Switch(
                                 checked = stackWithBrand,
